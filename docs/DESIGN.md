@@ -35,8 +35,8 @@ native ask_question buttons in Telegram
   -> structured update/later callback
     -> bounded MCP update tool with one-time offer token
       -> transient user-systemd worker
-      -> iva plugin update bitrix24-read
-        -> SHA verification -> iva doctor -> success or previous-SHA rollback
+      -> iva plugin update bitrix24
+        -> SHA verification -> iva doctor -> success or recorded failure
 ```
 
 Webhook доступен только процессу плагина. MCP-контракт принимает типизированные аргументы и
@@ -119,7 +119,7 @@ Read MCP-tools и их read-only семантика составляют сов�
 
 ## Контур обновлений
 
-Check читает безопасные поля `source/ref/sha` текущей записи `bitrix24-read`, разрешает remote
+Check читает безопасные поля `source/ref/sha` текущей записи `bitrix24`, разрешает remote
 SHA через `git ls-remote` и проверяет GitHub Actions. Он не меняет сервер. В личном
 Telegram-poll skill передаёт rich-карточку и ждёт точного случайного ответа её кнопки;
 в остальных каналах вызывает встроенный ask_question со структурированным выбором.
@@ -148,9 +148,10 @@ commit с той же или меньшей SemVer считается текущ
 стадии, версии и SHA и помечает старую job как `superseded`, если установленное состояние уже
 ушло вперёд другим контролируемым путём. Job, не вышедшая из `queued` за две минуты, показывается
 как `stalled`, а ошибка запуска worker нормализуется без вывода bus/path diagnostics.
-Сборочный rollback обеспечивает Iva. Если переключение
-состоялось, но `iva doctor` завершился ошибкой, worker переустанавливает прежний SHA того же
-источника. После такого возврата источник остаётся pinned до отдельного решения владельца.
+Сборочный rollback обеспечивает Iva. После переключения и ошибки `iva doctor` worker
+оставляет плагин установленным, сохраняет наблюдаемый SHA и сообщает, что нужна ручная
+диагностика. Для установок с закреплённым SHA check возвращает `pinned`, а apply отклоняется
+до создания фоновой job.
 
 Кнопки и их callback обрабатывает сама Iva. MCP-процесс по-прежнему получает только свой env,
 `PLUGIN_ROOT` и `PLUGIN_DATA`, без Telegram credentials и остального окружения агента.

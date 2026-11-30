@@ -1,4 +1,5 @@
 import { readConfiguredWebhook, probeWebhook, writeWebhookAtomic } from "./installer.ts";
+import { migrateInstall } from "./migrate-install.ts";
 
 async function readStdin(): Promise<string> {
   const chunks: Buffer[] = [];
@@ -15,6 +16,11 @@ async function readStdin(): Promise<string> {
 async function main(): Promise<void> {
   const envPath = process.argv[2];
   const attachmentsRoot = process.argv[3];
+  if (envPath === "--migrate") {
+    await migrateInstall(attachmentsRoot ?? "");
+    console.log("✓ Конфигурация и журналы Bitrix24 перенесены. Проверьте новую установку перед включением записи.");
+    return;
+  }
   if (!envPath) throw new Error("Не указан путь конфигурации плагина.");
 
   const entered = await readStdin();

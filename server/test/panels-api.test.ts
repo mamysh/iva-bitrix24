@@ -9,7 +9,7 @@ import { servePanels } from "../src/panels-main.ts";
 import { SettingsMenu } from "../src/settings-menu.ts";
 import { SettingsStore, RESTRICTED_POLICY, withPolicyLock } from "../src/settings.ts";
 import { settingsFromEnvironment } from "../src/settings-environment.ts";
-const base = { schema: "iva-panels/rpc-v1", plugin: "bitrix24-read", pluginVersion: PANELS_VERSION };
+const base = { schema: "iva-panels/rpc-v1", plugin: "bitrix24", pluginVersion: PANELS_VERSION };
 const token = (n: number) => n.toString(16).padStart(24, "0");
 async function fixture(t: test.TestContext) {
   const data = await realpath(await mkdtemp(join(tmpdir(), "bitrix-panels-")));
@@ -116,8 +116,8 @@ test("pages expose bounded global actions and no diagnostics, secret or portal c
     for (const row of rows) { assert.ok(row.length >= 1 && row.length <= 2); for (const button of row) assert.ok(button.label!.length <= 48); }
     assert.doesNotMatch(JSON.stringify(screen), /synthetic-owner|webhookBaseUrl|approvalToken|b24s:/u);
   }
-  const legacy = settingsFromEnvironment({ PLUGIN_DATA: f.data, BITRIX24_WEBHOOK_BASE_URL: "https://portal.example.invalid/rest/123/synthetic" });
-  const restricted = settingsFromEnvironment({ PLUGIN_DATA: f.data, BITRIX24_SETTINGS_DEFAULTS: "restricted", BITRIX24_WEBHOOK_BASE_URL: "https://portal.example.invalid/rest/123/synthetic" });
+  const legacy = settingsFromEnvironment({ PLUGIN_DATA: f.data, BITRIX24_SETTINGS_DEFAULTS: "legacy", BITRIX24_WEBHOOK_BASE_URL: "https://portal.example.invalid/rest/123/synthetic" });
+  const restricted = settingsFromEnvironment({ PLUGIN_DATA: f.data, BITRIX24_WEBHOOK_BASE_URL: "https://portal.example.invalid/rest/123/synthetic" });
   assert.equal((await legacy.read()).policy.mode, "confirmed_write");
   assert.equal((await restricted.read()).policy.mode, "read_only");
   assert.equal(legacy.identity, restricted.identity);
@@ -165,7 +165,7 @@ test("managed service reads only its own private env, preserves Iva paths and ma
   const f = await fixture(t);
   const { panelsEnvironment } = await import("../src/panels-main.ts");
   await mkdir(join(f.data, "custom", "plugins"), { recursive: true });
-  const path = join(f.data, "custom", "plugins", "bitrix24-read.env");
+  const path = join(f.data, "custom", "plugins", "bitrix24.env");
   await writeFile(path, 'BITRIX24_WEBHOOK_BASE_URL="https://portal.example.invalid/rest/123/synthetic"\nBITRIX24_SETTINGS_DEFAULTS=legacy\nPLUGIN_DATA=/arbitrary\nNODE_OPTIONS=--arbitrary\n', { mode: 0o600 });
   const env = await panelsEnvironment({ IVA_DATA_DIR: f.data, PLUGIN_DATA: f.data });
   assert.equal(env.PLUGIN_DATA, f.data);

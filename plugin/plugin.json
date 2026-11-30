@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "bitrix24-read",
-  "version": "1.0.0",
+  "name": "bitrix24",
+  "version": "1.1.0-rc.1",
   "description": "Work with Bitrix24 tasks and documents in Iva. Preview and approve task and employee changes in chat. Check which webhook permissions each feature needs.",
   "extensions": {
     "sh.iva": {

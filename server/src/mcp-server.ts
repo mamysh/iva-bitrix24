@@ -277,7 +277,7 @@ export function createMcpServer(
   files: FileReaderPort | null = null,
   writer: Pick<TaskWriter, "prepare" | "apply" | "cancel" | "status" | "stages"> | null = null,
 ): McpServer {
-  const server = new McpServer({ name: "bitrix24-read", title: "Bitrix24", version: "1.0.0" });
+  const server = new McpServer({ name: "bitrix24", title: "Bitrix24", version: "1.1.0-rc.1" });
   registerUpdaterTools(server, updater);
   if (writer) {
     server.registerTool("bitrix24_project_stages", {

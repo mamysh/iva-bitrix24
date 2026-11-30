@@ -1,11 +1,11 @@
 ---
-name: bitrix24-read
+name: bitrix24
 description: "Bitrix24 tasks, documents, employees, b24e: replies, settings and updates. Load before capability answers."
 ---
 
 # Bitrix24: tasks, documents and employees
 
-Use the tools of the `mcp-bitrix24-read--bitrix24` connection to work with bounded data from the
+Use the tools of the `mcp-bitrix24--bitrix24` connection to work with bounded data from the
 owner's Bitrix24.
 
 ## Separate Bitrix24 settings menu
@@ -130,15 +130,10 @@ the server-generated richApproval protocol below on supported Telegram-poll, or 
 
 ## Safe flow
 
-1. If the MCP connection or its tools are unavailable, explain that the plugin is not fully
-   configured or trusted. Ask the owner to run the following command in the terminal on the
-   Iva server, then return to Telegram. Never run it through a shell tool yourself:
-
-   ```bash
-   curl -fsSL https://raw.githubusercontent.com/mamysh/iva-bitrix24/main/install.sh | bash
-   ```
-
-   Never ask for the webhook in chat; the installer accepts it with hidden terminal input.
+1. If the MCP connection or its tools are unavailable, ask the owner to follow the
+   installed Bitrix24 plugin README in a server terminal. It explains how to set up
+   the webhook locally and then run `iva plugin trust bitrix24`.
+   Never ask for a webhook in chat or run configuration commands on the owner's behalf.
 2. If the connection has not been used in this conversation, run the connection check.
    When the owner's request is only to check the connection, call only
    `bitrix24_connection_check`. Do not call the task list, mention task counts, titles or
@@ -453,6 +448,9 @@ for technical details or a version is being diagnosed. A local-folder installati
 update from GitHub; explain that it needs a one-time terminal migration instead of attempting
 a workaround.
 
+If check returns `pinned`, report the installed version and explain that Marketplace
+updates come through a reviewed listing update. Do not offer or call apply for a pin.
+
 When a fresh check reports an available candidate with successful CI:
 
 - For rich presentation, send the returned `richApproval.markdown` verbatim as the entire
@@ -482,7 +480,8 @@ output is never approval. Explain that the updater runs in a background systemd 
 briefly restart the plugin. When the owner asks for progress, call
 `iva_bitrix24_update_status`. If the result is `rolled_back`, say that the previous version was
 restored, name its semantic version when available and say that the instance is now pinned;
-do not silently retry.
+do not silently retry. If `rollbackStatus` is `manual_required`, explain that the new
+version is still installed and ask the owner to check `iva doctor` in their terminal.
 
 If check, apply or status returns an error, never compensate with a shell tool, `systemctl`,
 `iva plugin update`, `iva restart` or a manually created systemd unit. Report the safe error
@@ -536,7 +535,7 @@ for each supported data type; state the limitation for anything else. The mainte
 may manage this plugin but do not authorize any additional Bitrix24 REST method.
 
 Never ask the owner to paste a webhook URL into chat. Configuration belongs in
-`data/custom/plugins/bitrix24-read.env` on the Iva host; do not open, print, search or modify
+`data/custom/plugins/bitrix24.env` on the Iva host; do not open, print, search or modify
 that file while handling a Bitrix24 request.
 
 ## Optional Panels integration

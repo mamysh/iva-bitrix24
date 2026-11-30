@@ -7,10 +7,10 @@ import { serverFromEnvironment } from "../plugin/server.mjs";
 
 // No Panels process, descriptor, socket, service or sibling plugin directory.
 const root = await realpath(await mkdtemp("/tmp/employee-standalone-"));
-const data=join(root,"bitrix24-read");
+const data=join(root,"bitrix24");
 const { mkdir }=await import("node:fs/promises");
 await mkdir(data,{mode:0o700});
-const env={PLUGIN_ROOT:join(root,"custom","plugins","bitrix24-read"),PLUGIN_DATA:data,BITRIX24_WEBHOOK_BASE_URL:"https://portal.example.test/rest/123/synthetic",BITRIX24_SETTINGS_DEFAULTS:"restricted"};
+const env={PLUGIN_ROOT:join(root,"custom","plugins","bitrix24"),PLUGIN_DATA:data,BITRIX24_WEBHOOK_BASE_URL:"https://portal.example.test/rest/123/synthetic",BITRIX24_SETTINGS_DEFAULTS:"restricted"};
 const people=[];
 let writes=0;
 const fetcher=async(url,init)=>{

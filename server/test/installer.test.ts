@@ -108,7 +108,7 @@ test("maps authorization errors without echoing the webhook", async () => {
 
 test("writes the env atomically with mode 0600", async () => {
   const directory = await mkdtemp(join(tmpdir(), "iva-bitrix24-installer-"));
-  const envPath = join(directory, "bitrix24-read.env");
+  const envPath = join(directory, "bitrix24.env");
   await writeWebhookAtomic(envPath, secret);
   assert.equal(await readFile(envPath, "utf8"), `BITRIX24_WEBHOOK_BASE_URL=${secret}\nBITRIX24_SETTINGS_DEFAULTS=restricted\n`);
   assert.equal((await stat(envPath)).mode & 0o777, 0o600);
@@ -117,20 +117,21 @@ test("writes the env atomically with mode 0600", async () => {
 test("stores the configured Iva attachments directory without exposing it through shell syntax", async () => {
   const directory = await mkdtemp(join(tmpdir(), "bitrix-installer-"));
   try {
-    const envPath = join(directory, "bitrix24-read.env");
+    const envPath = join(directory, "bitrix24.env");
     await writeWebhookAtomic(envPath, "https://example.test/rest/1/secret", "/srv/iva/vault/attachments");
     assert.match(await readFile(envPath, "utf8"), /BITRIX24_ATTACHMENTS_ROOT="\/srv\/iva\/vault\/attachments"/u);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
-test("setup preserves legacy upgrades and restricted onboarding marker on rerun", async t => {
+test("setup preserves an explicit legacy marker and defaults to restricted on rerun", async t => {
   const root = await mkdtemp(join(tmpdir(), "bitrix-settings-migration-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const legacy = join(root, "legacy.env");
-  await writeFile(legacy, `BITRIX24_WEBHOOK_BASE_URL=${secret}\n`);
+  await writeFile(legacy, `BITRIX24_WEBHOOK_BASE_URL=${secret}\nBITRIX24_SETTINGS_DEFAULTS=legacy\n`);
   await writeWebhookAtomic(legacy, secret);
   assert.match(await readFile(legacy, "utf8"), /BITRIX24_SETTINGS_DEFAULTS=legacy/u);
   const fresh = join(root, "fresh.env");
+  await writeFile(fresh, `BITRIX24_WEBHOOK_BASE_URL=${secret}\n`);
   await writeWebhookAtomic(fresh, secret);
   await writeWebhookAtomic(fresh, secret);
   assert.match(await readFile(fresh, "utf8"), /BITRIX24_SETTINGS_DEFAULTS=restricted/u);

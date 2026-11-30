@@ -7,7 +7,7 @@ import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:pa
 import { promisify } from "node:util";
 
 const execFile = promisify(execFileCallback);
-const PLUGIN_NAME = "bitrix24-read";
+const PLUGIN_NAME = "bitrix24";
 const SHA = /^[a-f0-9]{40}$/u;
 const SEMVER = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u;
 const MANIFEST_LIMIT_BYTES = 64 * 1024;
@@ -27,7 +27,6 @@ type PluginEntry = {
 type GitSource = {
   readonly label: string;
   readonly url: string;
-  readonly base: string;
   readonly ref: string;
   readonly owner: string;
   readonly repo: string;
@@ -43,7 +42,6 @@ type Offer = {
   readonly candidateVersion: string;
   readonly approvalToken: string;
   readonly source: string;
-  readonly sourceBase: string;
   readonly ref: string;
   readonly confirmationReply?: string | undefined;
 };
@@ -225,6 +223,11 @@ function compareVersions(left: string, right: string): number {
   return 0;
 }
 
+function pinnedRef(entry: PluginEntry): string | null {
+  const sourceRef = typeof entry.source === "string" ? entry.source.split("@").at(1) : undefined;
+  return safeSha(sourceRef) || safeSha(entry.ref);
+}
+
 function sourceFromEntry(entry: PluginEntry): GitSource | null {
   if (typeof entry.source !== "string" || !entry.source) return null;
   const raw = entry.source;
@@ -246,7 +249,6 @@ function sourceFromEntry(entry: PluginEntry): GitSource | null {
   return {
     label: base,
     url: `https://github.com/${owner}/${repo}.git`,
-    base,
     ref: sourceRef || stateRef,
     owner,
     repo,
@@ -426,6 +428,19 @@ export class PluginUpdater {
   async check(input: { presentation?: "native" | "rich" | undefined } = {}): Promise<unknown> {
     const renderer = officeRenderer(await this.#operations.hasLibreOffice(), this.#root, await this.#operations.officeHost(this.#dataDir));
     const entry = await this.#entry();
+    const pin = pinnedRef(entry);
+    if (pin) {
+      await rm(this.#offer, { force: true });
+      return {
+        ok: true,
+        state: "pinned",
+        currentSha: safeSha(entry.sha),
+        currentVersion: await this.#installedVersion(),
+        ref: pin,
+        officeRenderer: renderer,
+        message: "Версия плагина закреплена за коммитом. Для установки из каталога новые версии появляются в Marketplace после проверки.",
+      };
+    }
     const source = sourceFromEntry(entry);
     if (!source) {
       await rm(this.#offer, { force: true });
@@ -484,7 +499,6 @@ export class PluginUpdater {
       candidateVersion,
       approvalToken,
       source: entry.source as string,
-      sourceBase: source.base,
       ref: source.ref,
       ...(confirmationReply ? { confirmationReply } : {}),
     };
@@ -537,6 +551,8 @@ export class PluginUpdater {
   }
 
   async apply(input: ApplyUpdateInput): Promise<unknown> {
+    const entry = await this.#entry();
+    if (pinnedRef(entry)) throw new Error("UPDATE_SOURCE_PINNED");
     const lockPath = join(this.#data, "update.lock");
     try {
       const lockInfo = await stat(lockPath);
@@ -572,11 +588,10 @@ export class PluginUpdater {
       (offer.confirmationReply === undefined && input.confirmationReply !== undefined)
     )
       throw new Error("UPDATE_APPROVAL_MISMATCH");
-    const entry = await this.#entry();
-    if (safeSha(entry.sha) !== offer.currentSha)
+    if (safeSha(entry.sha) !== offer.currentSha || entry.source !== offer.source)
       throw new Error("PLUGIN_CHANGED_SINCE_CHECK");
     const source = sourceFromEntry(entry);
-    if (!source || (await this.#remoteSha(source)) !== offer.candidateSha)
+    if (!source || source.ref !== offer.ref || (await this.#remoteSha(source)) !== offer.candidateSha)
       throw new Error("REMOTE_CHANGED_SINCE_CHECK");
     if ((await this.#ci(source, offer.candidateSha)) !== "success")
       throw new Error("CI_NOT_SUCCESSFUL");
@@ -598,7 +613,6 @@ export class PluginUpdater {
       previousVersion: offer.currentVersion,
       expectedVersion: offer.candidateVersion,
       source: offer.source,
-      sourceBase: offer.sourceBase,
       ref: offer.ref,
       lockPath,
     });

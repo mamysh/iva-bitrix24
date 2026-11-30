@@ -19,7 +19,7 @@ export async function resolveAttachmentsRoot(
   if (
     !data ||
     !isAbsolute(data) ||
-    basename(data) !== "bitrix24-read" ||
+    basename(data) !== "bitrix24" ||
     basename(dirname(data)) !== "plugin-data"
   )
     return undefined;

@@ -33,7 +33,7 @@ Bitrix24 1.0.0 предоставляет 31 инструмент при пол�
 | `bitrix24_task_relations` | Получить родителя, непосредственные подзадачи и зависимости |
 | `iva_bitrix24_update_check` | Проверить версии, GitHub Actions и наличие LibreOffice без изменений сервера |
 | `iva_bitrix24_update_apply` | После выбора кнопки «Обновить» запустить update в отдельной systemd job |
-| `iva_bitrix24_update_status` | Узнать итог обновления или отката и проверить наличие LibreOffice |
+| `iva_bitrix24_update_status` | Узнать итог фонового обновления и проверить наличие LibreOffice |
 
 `bitrix24_capabilities` возвращает `report.markdown` и строки `report.rows` с
 `missingScopes`, `settingHints` и `portalAccess: "not_checked"`. Поле `blocks`

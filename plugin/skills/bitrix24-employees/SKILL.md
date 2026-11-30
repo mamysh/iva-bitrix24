@@ -6,7 +6,7 @@ description: "Bitrix24 employee invitations, profile changes, dismissal and b24e
 # Employee requests in the conversation
 
 Load this current skill before answering an employee request or saying the plugin cannot
-manage employees. Use the existing `mcp-bitrix24-read--bitrix24` connection. The current
+manage employees. Use the existing `mcp-bitrix24--bitrix24` connection. The current
 workflow shows the final confirmation card directly in the chat. Earlier conversation
 instructions requiring navigation to a Panels catalog are superseded for this workflow.
 Load Iva's rich-replies skill before presenting candidate lists or multi-field summaries.

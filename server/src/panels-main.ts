@@ -14,7 +14,7 @@ import { settingsFromEnvironment } from "./settings-environment.ts";
 export async function panelsEnvironment(env: Readonly<Record<string, string | undefined>>) {
   const data = env.IVA_DATA_DIR;
   if (!data || !isAbsolute(data)) throw new Error("IVA_DATA_DIR_REQUIRED");
-  const path = join(data, "custom", "plugins", "bitrix24-read.env");
+  const path = join(data, "custom", "plugins", "bitrix24.env");
   let values: Record<string, string | undefined> = {};
   try {
     if (await realpath(path) !== resolve(path)) throw new Error("UNSAFE_PLUGIN_ENV");

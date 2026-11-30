@@ -6,10 +6,10 @@ import { BitrixRequestError } from "./bitrix-client.ts";
 import { changePolicy, policySummary, settingsChoices, type Choice } from "./settings-menu.ts";
 import { SettingsStore, panelsReceiptSchema, policySchema, withPolicyLock, writePrivateJson } from "./settings.ts";
 
-export const PANELS_VERSION = "1.0.0";
+export const PANELS_VERSION = "1.1.0-rc.1";
 const tokenSchema = z.string().regex(/^[a-f0-9]{24}$/u);
 const revisionSchema = z.number().int().min(0).max(999999999999);
-const envelope = { schema: z.literal("iva-panels/rpc-v1"), plugin: z.literal("bitrix24-read"), pluginVersion: z.literal(PANELS_VERSION) };
+const envelope = { schema: z.literal("iva-panels/rpc-v1"), plugin: z.literal("bitrix24"), pluginVersion: z.literal(PANELS_VERSION) };
 export const panelsRequestSchema = z.discriminatedUnion("op", [
   z.object({ ...envelope, op: z.literal("read"), page: z.string().regex(/^(?:home|actions|privacy|employees(?:-[0-9]{1,3})?)$/u) }).strict(),
   z.object({ ...envelope, op: z.literal("prepare"), action: z.union([z.enum(settingsChoices.map(value => value.replaceAll("_", "-")) as [string, ...string[]]), z.string().regex(/^emp-[a-f0-9]{16}$/u)]), revision: revisionSchema, token: tokenSchema }).strict(),
@@ -133,4 +133,4 @@ export class PanelsSettings {
     return { state: "screen", revision: settings.revision, title: "Данные сотрудников", body: `${policySummary(p)}\n\nID: без имён. Имена: ID и имя. Рабочий профиль: имя, должность и подразделения. Email требует рабочего профиля и прав webhook. Настройка ограничивает структурированные поля, но не обезличивает тексты задач, обсуждений и документов. Уже полученные сообщения и память Ивы не очищаются.`, rows: [[action("Только ID", "ids"), action("ID и имена", "names")], [action("Рабочий профиль", "work")], ...(p.people === "work" ? [[action(p.email ? "Скрыть email" : "Разрешить email", p.email ? "email_off" : "email_on")]] : []), home] };
   }
 }
-function envelopeValues() { return { schema: "iva-panels/rpc-v1", plugin: "bitrix24-read", pluginVersion: PANELS_VERSION }; }
+function envelopeValues() { return { schema: "iva-panels/rpc-v1", plugin: "bitrix24", pluginVersion: PANELS_VERSION }; }

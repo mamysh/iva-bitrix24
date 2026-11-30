@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-PLUGIN_NAME="bitrix24-read"
+PLUGIN_NAME="bitrix24"
 PLUGIN_SOURCE="${IVA_BITRIX24_SOURCE:-mamysh/iva-bitrix24/plugin@stable}"
 TTY_DEVICE=/dev/tty
 ROLLBACK_PENDING=0
@@ -149,6 +149,10 @@ if ! command -v libreoffice >/dev/null 2>&1; then
     libreoffice-impress-nogui libreoffice-writer-nogui libreoffice-calc-nogui
 fi
 
+if [[ -e "$IVA_DATA_DIR/custom/plugins/bitrix24-read.env" && ! -e "$ENV_FILE" ]]; then
+  die "Обнаружена прежняя установка bitrix24-read. Перенесите её по инструкции docs/SETUP.md."
+fi
+
 say "${bold}Шаг 1 из 4. Установка плагина${reset}"
 if "$NODE_COMMAND" --input-type=module -e '
   import { readFileSync } from "node:fs";
@@ -161,7 +165,8 @@ then
   ok "Плагин уже установлен; существующая версия сохранена."
 else
   say "Источник: https://github.com/mamysh/iva-bitrix24 (папка plugin/)"
-  "$IVA_COMMAND" plugin add "$PLUGIN_SOURCE" </dev/null || die "Iva не смогла установить плагин. Исправьте ошибку выше и повторите команду."
+  say "На вопрос Iva о запуске процессов ответьте «нет»: доверие выдаётся после настройки webhook."
+  "$IVA_COMMAND" plugin add "$PLUGIN_SOURCE" <&3 >&3 2>&3 || die "Iva не смогла установить плагин. Исправьте ошибку выше и повторите команду."
 fi
 
 SETUP_PROGRAM="$PLUGIN_DIR/setup.mjs"

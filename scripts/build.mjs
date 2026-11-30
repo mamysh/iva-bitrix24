@@ -18,6 +18,7 @@ for (const entry of entries) {
     bundle: true,
     platform: "node",
     format: "esm",
+    charset: "utf8",
     target: "node24",
     sourcemap: false,
     legalComments: "eof",

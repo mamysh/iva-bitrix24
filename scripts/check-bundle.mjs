@@ -6,7 +6,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 const file = "plugin/server.mjs";
 const setupFile = "plugin/setup.mjs";
 const workerFile = "plugin/update-worker.mjs";
-const skillFile = "plugin/skills/bitrix24-read/SKILL.md";
+const skillFile = "plugin/skills/bitrix24/SKILL.md";
 const source = await readFile(file, "utf8");
 const setupSource = await readFile(setupFile, "utf8");
 const info = await stat(file);
@@ -51,8 +51,8 @@ const transport = new StdioClientTransport({
     PATH: process.env.PATH ?? "",
     BITRIX24_WEBHOOK_BASE_URL:
       "https://portal.example.invalid/rest/123/test",
-    PLUGIN_ROOT: "/tmp/iva-bundle-smoke/data/custom/plugins/bitrix24-read",
-    PLUGIN_DATA: "/tmp/iva-bundle-smoke/data/plugin-data/bitrix24-read",
+    PLUGIN_ROOT: "/tmp/iva-bundle-smoke/data/custom/plugins/bitrix24",
+    PLUGIN_DATA: "/tmp/iva-bundle-smoke/data/plugin-data/bitrix24",
   },
   stderr: "pipe",
 });

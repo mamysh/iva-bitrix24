@@ -9,7 +9,7 @@ function files(): FileReaderPort {
   return {
     list: async () => ({ files: [], returned: 0, partial: false, skippedUnavailable: 0, missingScopes: [], scannedMessages: 0, scannedChecklist: 0, directTruncated: false, messagesTruncated: false, checklistTruncated: false, untrustedContent: true }),
     search: async (options) => ({ matches: [], found: 0, scannedTasks: 0, scope: options.scope, phase: options.phase, nextCursor: null, partial: false, untrustedContent: true }),
-    download: async (taskId, key) => ({ artifactId: "00000000-0000-4000-8000-000000000001", path: "bitrix24-read/test.pdf", fileName: "test.pdf", bytes: 4, source: "task", taskId: String(taskId), key }),
+    download: async (taskId, key) => ({ artifactId: "00000000-0000-4000-8000-000000000001", path: "bitrix24/test.pdf", fileName: "test.pdf", bytes: 4, source: "task", taskId: String(taskId), key }),
     release: async () => ({ released: true, artifactId: "00000000-0000-4000-8000-000000000001" }),
     viewPage: async () => ({ data: Buffer.from("image").toString("base64"), mimeType: "image/png", page: 1 }),
   };

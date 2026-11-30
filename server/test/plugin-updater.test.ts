@@ -18,14 +18,14 @@ test("update checks preserve hyphenated prerelease identifiers and reject numeri
     await t.test(`${currentVersion} → ${candidateVersion}`, async (t) => {
       const paths = await world(t);
       await writeFile(join(paths.root, "plugin.json"),
-        JSON.stringify({ name: "bitrix24-read", version: currentVersion }));
+        JSON.stringify({ name: "bitrix24", version: currentVersion }));
       const defaults = operations([]);
       const updater = new PluginUpdater(
         { PLUGIN_ROOT: paths.root, PLUGIN_DATA: paths.pluginData },
         {
           ...defaults,
           fetch: async (input, init) => String(input).endsWith("/plugin.json")
-            ? Response.json({ name: "bitrix24-read", version: candidateVersion })
+            ? Response.json({ name: "bitrix24", version: candidateVersion })
             : defaults.fetch!(input, init),
         },
       );
@@ -55,21 +55,21 @@ async function world(
   const home = await mkdtemp(join(tmpdir(), "iva-bitrix24-updater-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   const data = join(home, "data");
-  const root = join(data, "custom", "plugins", "bitrix24-read");
-  const pluginData = join(data, "plugin-data", "bitrix24-read");
+  const root = join(data, "custom", "plugins", "bitrix24");
+  const pluginData = join(data, "plugin-data", "bitrix24");
   await mkdir(root, { recursive: true });
   await mkdir(pluginData, { recursive: true });
   await writeFile(join(root, "update-worker.mjs"), "// worker\n");
   await writeFile(
     join(root, "plugin.json"),
-    JSON.stringify({ name: "bitrix24-read", version: OLD_VERSION }),
+    JSON.stringify({ name: "bitrix24", version: OLD_VERSION }),
   );
   await writeFile(
     join(data, "custom", "plugins.json"),
     JSON.stringify({
       plugins: [
         {
-          name: "bitrix24-read",
+          name: "bitrix24",
           source,
           ref: source.startsWith("/") ? "" : "HEAD",
           sha: source.startsWith("/") ? "" : OLD,
@@ -103,7 +103,7 @@ function operations(
       fetches.push(url);
       return url.startsWith("https://raw.githubusercontent.com/")
         ? new Response(
-            JSON.stringify({ name: "bitrix24-read", version: NEW_VERSION }),
+            JSON.stringify({ name: "bitrix24", version: NEW_VERSION }),
             { status: 200, headers: { "content-type": "application/json" } },
           )
         : new Response(
@@ -242,7 +242,7 @@ test("refuses missing or invalid semantic versions", async (t) => {
   const paths = await world(t);
   await writeFile(
     join(paths.root, "plugin.json"),
-    JSON.stringify({ name: "bitrix24-read", version: "latest" }),
+    JSON.stringify({ name: "bitrix24", version: "latest" }),
   );
   const invalidCurrent = new PluginUpdater(
     { PLUGIN_ROOT: paths.root, PLUGIN_DATA: paths.pluginData },
@@ -252,7 +252,7 @@ test("refuses missing or invalid semantic versions", async (t) => {
 
   await writeFile(
     join(paths.root, "plugin.json"),
-    JSON.stringify({ name: "bitrix24-read", version: OLD_VERSION }),
+    JSON.stringify({ name: "bitrix24", version: OLD_VERSION }),
   );
   const base = operations([]);
   const invalidCandidate = new PluginUpdater(
@@ -261,7 +261,7 @@ test("refuses missing or invalid semantic versions", async (t) => {
       ...base,
       fetch: async (input, init) =>
         String(input).startsWith("https://raw.githubusercontent.com/")
-          ? new Response(JSON.stringify({ name: "bitrix24-read", version: "latest" }))
+          ? new Response(JSON.stringify({ name: "bitrix24", version: "latest" }))
           : base.fetch!(input, init),
     },
   );
@@ -285,7 +285,7 @@ test("does not expose approval data or retain an offer when CI fails", async (t)
       fetch: async (input) =>
         String(input).startsWith("https://raw.githubusercontent.com/")
           ? new Response(
-              JSON.stringify({ name: "bitrix24-read", version: NEW_VERSION }),
+              JSON.stringify({ name: "bitrix24", version: NEW_VERSION }),
               { status: 200, headers: { "content-type": "application/json" } },
             )
           : new Response(
@@ -427,7 +427,7 @@ test("does not offer a new repository commit with the same semantic version", as
       fetch: async (input, init) =>
         String(input).startsWith("https://raw.githubusercontent.com/")
           ? new Response(
-              JSON.stringify({ name: "bitrix24-read", version: OLD_VERSION }),
+              JSON.stringify({ name: "bitrix24", version: OLD_VERSION }),
             )
           : base.fetch!(input, init),
     },
@@ -446,7 +446,7 @@ test("does not offer an older semantic version from a moved ref", async (t) => {
   const paths = await world(t);
   await writeFile(
     join(paths.root, "plugin.json"),
-    JSON.stringify({ name: "bitrix24-read", version: NEW_VERSION }),
+    JSON.stringify({ name: "bitrix24", version: NEW_VERSION }),
   );
   const updater = new PluginUpdater(
     { PLUGIN_ROOT: paths.root, PLUGIN_DATA: paths.pluginData },
@@ -601,4 +601,23 @@ test("new updater check invalidates old rich buttons and native fallback needs a
   await updater.check({ presentation: "native" });
   await assert.rejects(updater.apply({ candidateSha: NEW, approvalToken: "ABC123ABC123ABC123ABC123", confirmationReply: first.richApproval.confirmationReply }), /UPDATE_APPROVAL_MISMATCH/u);
   assert.equal((await updater.apply({ candidateSha: NEW, approvalToken: "ABC123ABC123ABC123ABC123" }) as { state: string }).state, "started");
+});
+
+test("a commit-pinned source reports its version and refuses apply without using GitHub", async (t) => {
+  const paths = await world(t, `mamysh/iva-bitrix24/plugin@${OLD}`);
+  const calls: TestCall[] = [];
+  const fetches: string[] = [];
+  const updater = new PluginUpdater(
+    { PLUGIN_ROOT: paths.root, PLUGIN_DATA: paths.pluginData },
+    operations(calls, NEW, fetches),
+  );
+  await writeFile(join(paths.pluginData, "update-offer.json"), "{}");
+  const result = await updater.check() as Record<string, unknown>;
+  assert.equal(result.state, "pinned");
+  assert.equal(result.currentVersion, OLD_VERSION);
+  assert.equal(result.ref, OLD);
+  await assert.rejects(readFile(join(paths.pluginData, "update-offer.json")), /ENOENT/u);
+  await assert.rejects(updater.apply({ candidateSha: NEW, approvalToken: "ABC123ABC123ABC123ABC123" }), /UPDATE_SOURCE_PINNED/u);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(fetches, []);
 });

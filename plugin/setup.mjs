@@ -22,31 +22,31 @@ function parseWebhookBaseUrl(raw) {
   if (!value) {
     throw new InstallerError(
       "EMPTY_WEBHOOK",
-      "Webhook \u043D\u0435 \u0432\u0432\u0435\u0434\u0451\u043D, \u0430 \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u043E\u0439 \u043A\u043E\u043D\u0444\u0438\u0433\u0443\u0440\u0430\u0446\u0438\u0438 \u043D\u0435\u0442."
+      "Webhook не введён, а сохранённой конфигурации нет."
     );
   }
   if (Buffer.byteLength(value, "utf8") > MAX_INPUT_BYTES) {
-    throw new InstallerError("INVALID_WEBHOOK", "Webhook \u0432\u044B\u0433\u043B\u044F\u0434\u0438\u0442 \u0441\u043B\u0438\u0448\u043A\u043E\u043C \u0434\u043B\u0438\u043D\u043D\u044B\u043C.");
+    throw new InstallerError("INVALID_WEBHOOK", "Webhook выглядит слишком длинным.");
   }
   let url;
   try {
     url = new URL(value);
   } catch {
-    throw new InstallerError("INVALID_WEBHOOK", "\u042D\u0442\u043E \u043D\u0435 \u043F\u043E\u0445\u043E\u0436\u0435 \u043D\u0430 URL webhook Bitrix24.");
+    throw new InstallerError("INVALID_WEBHOOK", "Это не похоже на URL webhook Bitrix24.");
   }
   if (url.protocol !== "https:") {
-    throw new InstallerError("INVALID_WEBHOOK", "Webhook \u0434\u043E\u043B\u0436\u0435\u043D \u043D\u0430\u0447\u0438\u043D\u0430\u0442\u044C\u0441\u044F \u0441 https://.");
+    throw new InstallerError("INVALID_WEBHOOK", "Webhook должен начинаться с https://.");
   }
   if (url.username || url.password || url.search || url.hash) {
     throw new InstallerError(
       "INVALID_WEBHOOK",
-      "\u0412 webhook \u043D\u0435 \u0434\u043E\u043B\u0436\u043D\u043E \u0431\u044B\u0442\u044C \u043B\u043E\u0433\u0438\u043D\u0430 \u0432 \u0430\u0434\u0440\u0435\u0441\u0435, \u043F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u043E\u0432 \u043F\u043E\u0441\u043B\u0435 ? \u0438\u043B\u0438 \u0444\u0440\u0430\u0433\u043C\u0435\u043D\u0442\u0430 \u043F\u043E\u0441\u043B\u0435 #."
+      "В webhook не должно быть логина в адресе, параметров после ? или фрагмента после #."
     );
   }
   if (!/^\/rest\/[1-9][0-9]*\/[A-Za-z0-9_-]+\/?$/u.test(url.pathname)) {
     throw new InstallerError(
       "INVALID_WEBHOOK",
-      "\u041E\u0436\u0438\u0434\u0430\u0435\u0442\u0441\u044F \u043F\u043E\u043B\u043D\u044B\u0439 \u0432\u0445\u043E\u0434\u044F\u0449\u0438\u0439 webhook \u0432\u0438\u0434\u0430 https://\u043F\u043E\u0440\u0442\u0430\u043B/rest/ID/\u0421\u0415\u041A\u0420\u0415\u0422."
+      "Ожидается полный входящий webhook вида https://портал/rest/ID/СЕКРЕТ."
     );
   }
   url.pathname = url.pathname.replace(/\/+$/u, "");
@@ -55,10 +55,10 @@ function parseWebhookBaseUrl(raw) {
 async function boundedJson(response) {
   const announced = Number(response.headers.get("content-length") ?? "0");
   if (announced > MAX_RESPONSE_BYTES) {
-    throw new InstallerError("RESPONSE_TOO_LARGE", "Bitrix24 \u0432\u0435\u0440\u043D\u0443\u043B \u0441\u043B\u0438\u0448\u043A\u043E\u043C \u0431\u043E\u043B\u044C\u0448\u043E\u0439 \u043E\u0442\u0432\u0435\u0442.");
+    throw new InstallerError("RESPONSE_TOO_LARGE", "Bitrix24 вернул слишком большой ответ.");
   }
   if (!response.body) {
-    throw new InstallerError("INVALID_RESPONSE", "Bitrix24 \u0432\u0435\u0440\u043D\u0443\u043B \u043F\u0443\u0441\u0442\u043E\u0439 \u043E\u0442\u0432\u0435\u0442.");
+    throw new InstallerError("INVALID_RESPONSE", "Bitrix24 вернул пустой ответ.");
   }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -70,7 +70,7 @@ async function boundedJson(response) {
     bytes += value.byteLength;
     if (bytes > MAX_RESPONSE_BYTES) {
       await reader.cancel();
-      throw new InstallerError("RESPONSE_TOO_LARGE", "Bitrix24 \u0432\u0435\u0440\u043D\u0443\u043B \u0441\u043B\u0438\u0448\u043A\u043E\u043C \u0431\u043E\u043B\u044C\u0448\u043E\u0439 \u043E\u0442\u0432\u0435\u0442.");
+      throw new InstallerError("RESPONSE_TOO_LARGE", "Bitrix24 вернул слишком большой ответ.");
     }
     text += decoder.decode(value, { stream: true });
   }
@@ -84,21 +84,21 @@ async function boundedJson(response) {
   } catch {
     throw new InstallerError(
       "INVALID_RESPONSE",
-      "\u0421\u0435\u0440\u0432\u0435\u0440 \u043E\u0442\u0432\u0435\u0442\u0438\u043B \u043D\u0435 \u0432 \u0444\u043E\u0440\u043C\u0430\u0442\u0435 Bitrix24 REST. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0430\u0434\u0440\u0435\u0441 webhook."
+      "Сервер ответил не в формате Bitrix24 REST. Проверьте адрес webhook."
     );
   }
 }
 function upstreamMessage(code, method) {
   if (code === "NO_AUTH_FOUND" || code === "INVALID_CREDENTIALS") {
-    return "Bitrix24 \u043D\u0435 \u043F\u0440\u0438\u043D\u044F\u043B webhook. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0430\u0434\u0440\u0435\u0441 \u0438\u043B\u0438 \u0441\u043E\u0437\u0434\u0430\u0439\u0442\u0435 \u043D\u043E\u0432\u044B\u0439 \u0432\u0445\u043E\u0434\u044F\u0449\u0438\u0439 webhook.";
+    return "Bitrix24 не принял webhook. Проверьте адрес или создайте новый входящий webhook.";
   }
   if (code === "ACCESS_DENIED" || code === "INSUFFICIENT_SCOPE") {
-    return method === "profile" ? "Webhook \u043F\u0440\u0438\u043D\u044F\u0442, \u043D\u043E \u0443 \u0435\u0433\u043E \u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u044F \u043D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043E\u0447\u043D\u043E \u043F\u0440\u0430\u0432." : "Webhook \u0440\u0430\u0431\u043E\u0442\u0430\u0435\u0442, \u043D\u043E \u0435\u043C\u0443 \u043D\u0435 \u0432\u044B\u0434\u0430\u043D scope \xAB\u0417\u0430\u0434\u0430\u0447\u0438\xBB (task). \u041E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 \u041F\u0440\u0438\u043B\u043E\u0436\u0435\u043D\u0438\u044F \u2192 \u0420\u0435\u0441\u0443\u0440\u0441\u044B \u0440\u0430\u0437\u0440\u0430\u0431\u043E\u0442\u0447\u0438\u043A\u0430 \u2192 \u0418\u043D\u0442\u0435\u0433\u0440\u0430\u0446\u0438\u0438, \u043E\u0442\u0440\u0435\u0434\u0430\u043A\u0442\u0438\u0440\u0443\u0439\u0442\u0435 webhook \u0438 \u0434\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \xAB\u0417\u0430\u0434\u0430\u0447\u0438\xBB \u043D\u0430 \u0448\u0430\u0433\u0435 \xAB\u041F\u0440\u0430\u0432\u0430 \u0434\u043E\u0441\u0442\u0443\u043F\u0430\xBB.";
+    return method === "profile" ? "Webhook принят, но у его пользователя недостаточно прав." : "Webhook работает, но ему не выдан scope «Задачи» (task). Откройте Приложения → Ресурсы разработчика → Интеграции, отредактируйте webhook и добавьте «Задачи» на шаге «Права доступа».";
   }
   if (code === "QUERY_LIMIT_EXCEEDED" || code === "OPERATION_TIME_LIMIT") {
-    return "Bitrix24 \u0432\u0440\u0435\u043C\u0435\u043D\u043D\u043E \u043E\u0433\u0440\u0430\u043D\u0438\u0447\u0438\u043B \u0437\u0430\u043F\u0440\u043E\u0441\u044B. \u041F\u043E\u0434\u043E\u0436\u0434\u0438\u0442\u0435 \u043C\u0438\u043D\u0443\u0442\u0443 \u0438 \u043F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0435 \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0443.";
+    return "Bitrix24 временно ограничил запросы. Подождите минуту и повторите установку.";
   }
-  return `Bitrix24 \u043E\u0442\u043A\u043B\u043E\u043D\u0438\u043B \u043F\u0440\u043E\u0432\u0435\u0440\u043A\u0443 (${code.slice(0, 80)}).`;
+  return `Bitrix24 отклонил проверку (${code.slice(0, 80)}).`;
 }
 async function call(baseUrl, method, fetchImpl, timeoutMs) {
   const url = new URL(baseUrl);
@@ -116,17 +116,17 @@ async function call(baseUrl, method, fetchImpl, timeoutMs) {
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") {
-      throw new InstallerError("TIMEOUT", "Bitrix24 \u043D\u0435 \u043E\u0442\u0432\u0435\u0442\u0438\u043B \u0437\u0430 10 \u0441\u0435\u043A\u0443\u043D\u0434.");
+      throw new InstallerError("TIMEOUT", "Bitrix24 не ответил за 10 секунд.");
     }
     throw new InstallerError(
       "NETWORK_ERROR",
-      "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u044C\u0441\u044F \u043A Bitrix24. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0441\u0435\u0442\u044C, DNS \u0438 TLS \u043D\u0430 \u0441\u0435\u0440\u0432\u0435\u0440\u0435 Iva."
+      "Не удалось подключиться к Bitrix24. Проверьте сеть, DNS и TLS на сервере Iva."
     );
   } finally {
     clearTimeout(timer);
   }
   if (response.status >= 300 && response.status < 400) {
-    throw new InstallerError("REDIRECT_REFUSED", "Webhook \u043F\u0435\u0440\u0435\u043D\u0430\u043F\u0440\u0430\u0432\u043B\u044F\u0435\u0442 \u0437\u0430\u043F\u0440\u043E\u0441 \u043D\u0430 \u0434\u0440\u0443\u0433\u043E\u0439 \u0430\u0434\u0440\u0435\u0441.");
+    throw new InstallerError("REDIRECT_REFUSED", "Webhook перенаправляет запрос на другой адрес.");
   }
   const envelope = await boundedJson(response);
   const rawCode = typeof envelope.error === "string" ? envelope.error : void 0;
@@ -135,11 +135,11 @@ async function call(baseUrl, method, fetchImpl, timeoutMs) {
   if (!response.ok || rawCode) {
     throw new InstallerError(
       code ?? (response.ok ? "UPSTREAM_ERROR" : `HTTP_${response.status}`),
-      code ? upstreamMessage(code, method) : response.ok ? "Bitrix24 \u043E\u0442\u043A\u043B\u043E\u043D\u0438\u043B \u043F\u0440\u043E\u0432\u0435\u0440\u043A\u0443 \u0431\u0435\u0437 \u0431\u0435\u0437\u043E\u043F\u0430\u0441\u043D\u043E\u0433\u043E \u043A\u043E\u0434\u0430 \u043E\u0448\u0438\u0431\u043A\u0438." : `Bitrix24 \u0432\u0435\u0440\u043D\u0443\u043B HTTP ${response.status}.`
+      code ? upstreamMessage(code, method) : response.ok ? "Bitrix24 отклонил проверку без безопасного кода ошибки." : `Bitrix24 вернул HTTP ${response.status}.`
     );
   }
   if (!("result" in envelope)) {
-    throw new InstallerError("INVALID_RESPONSE", "\u0412 \u043E\u0442\u0432\u0435\u0442\u0435 Bitrix24 \u043E\u0442\u0441\u0443\u0442\u0441\u0442\u0432\u0443\u0435\u0442 result.");
+    throw new InstallerError("INVALID_RESPONSE", "В ответе Bitrix24 отсутствует result.");
   }
 }
 async function probeWebhook(raw, options = {}) {
@@ -166,18 +166,18 @@ async function readConfiguredWebhook(envPath) {
 }
 async function writeWebhookAtomic(envPath, normalized, attachmentsRoot) {
   if (attachmentsRoot !== void 0 && (!isAbsolute(attachmentsRoot) || /[\r\n\0]/u.test(attachmentsRoot)))
-    throw new InstallerError("INVALID_ATTACHMENTS_ROOT", "\u041A\u0430\u0442\u0430\u043B\u043E\u0433 \u0432\u043B\u043E\u0436\u0435\u043D\u0438\u0439 \u0418\u0432\u044B \u0434\u043E\u043B\u0436\u0435\u043D \u0431\u044B\u0442\u044C \u0431\u0435\u0437\u043E\u043F\u0430\u0441\u043D\u044B\u043C \u0430\u0431\u0441\u043E\u043B\u044E\u0442\u043D\u044B\u043C \u043F\u0443\u0442\u0451\u043C.");
+    throw new InstallerError("INVALID_ATTACHMENTS_ROOT", "Каталог вложений Ивы должен быть безопасным абсолютным путём.");
   let defaults = "restricted";
   try {
     const prior = await readFile(envPath, "utf8");
     const marker = parseEnv(prior).BITRIX24_SETTINGS_DEFAULTS;
     if (marker !== void 0 && !["restricted", "legacy"].includes(marker))
-      throw new InstallerError("INVALID_SETTINGS_DEFAULTS", "\u041D\u0435\u043A\u043E\u0440\u0440\u0435\u043A\u0442\u043D\u044B\u0439 \u043C\u0430\u0440\u043A\u0435\u0440 \u0438\u0441\u0445\u043E\u0434\u043D\u044B\u0445 \u043D\u0430\u0441\u0442\u0440\u043E\u0435\u043A: \u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043A\u043E\u043D\u0444\u0438\u0433\u0443\u0440\u0430\u0446\u0438\u044E \u0432 \u0442\u0435\u0440\u043C\u0438\u043D\u0430\u043B\u0435.");
-    defaults = marker === "restricted" ? "restricted" : "legacy";
+      throw new InstallerError("INVALID_SETTINGS_DEFAULTS", "Некорректный маркер исходных настроек: проверьте конфигурацию в терминале.");
+    defaults = marker === "legacy" ? "legacy" : "restricted";
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
-  const temporary = join(dirname(envPath), `.bitrix24-read.env-${randomUUID()}.tmp`);
+  const temporary = join(dirname(envPath), `.bitrix24.env-${randomUUID()}.tmp`);
   const file = await open(temporary, "wx", 384);
   try {
     await file.writeFile(`${VARIABLE}=${normalized}
@@ -196,6 +196,123 @@ ${attachmentsRoot ? `BITRIX24_ATTACHMENTS_ROOT=${JSON.stringify(attachmentsRoot)
   }
 }
 
+// server/src/migrate-install.ts
+import { randomUUID as randomUUID2 } from "node:crypto";
+import { constants } from "node:fs";
+import { chmod, copyFile, link, lstat, mkdir, open as open2, readFile as readFile2, readdir, realpath, rm as rm2 } from "node:fs/promises";
+import { isAbsolute as isAbsolute2, join as join2, resolve } from "node:path";
+import { parseEnv as parseEnv2 } from "node:util";
+async function info(path) {
+  try {
+    return await lstat(path);
+  } catch (error) {
+    if (error.code === "ENOENT") return void 0;
+    throw error;
+  }
+}
+async function copyState(source, target, files) {
+  const metadata = await info(source);
+  if (!metadata) return;
+  if (metadata.isDirectory()) {
+    if (await realpath(source) !== source) throw new Error("Обнаружен нестандартный путь к данным Bitrix24.");
+    await mkdir(target, { mode: 448 });
+    files.push(target);
+    for (const name of await readdir(source)) {
+      if (name.endsWith(".json")) await copyState(join2(source, name), join2(target, name), files);
+    }
+    return;
+  }
+  if (!metadata.isFile() || await realpath(source) !== source) throw new Error("Обнаружен нестандартный файл данных Bitrix24.");
+  await copyFile(source, target, constants.COPYFILE_EXCL);
+  files.push(target);
+  await chmod(target, 384);
+}
+async function migrateInstall(data) {
+  if (!isAbsolute2(data)) throw new Error("Укажите абсолютный путь к каталогу данных Ивы.");
+  const root = await realpath(resolve(data));
+  const custom = join2(root, "custom");
+  if (await realpath(custom) !== custom) throw new Error("Обнаружен нестандартный путь к реестру Ивы.");
+  const lock = join2(custom, ".bitrix24-migration.lock");
+  try {
+    await mkdir(lock, { mode: 448 });
+  } catch (error) {
+    if (error.code === "EEXIST") {
+      throw new Error("Перенос Bitrix24 уже запущен или требует проверки после прерывания.");
+    }
+    throw error;
+  }
+  try {
+    await copyStoppedInstall(root, custom);
+  } finally {
+    await rm2(lock, { recursive: true, force: true });
+  }
+}
+async function copyStoppedInstall(root, custom) {
+  const plugins = join2(custom, "plugins");
+  if (await realpath(plugins) !== plugins) throw new Error("Обнаружен нестандартный путь к плагинам Ивы.");
+  const state = JSON.parse(await readFile2(join2(custom, "plugins.json"), "utf8"));
+  const old = state.plugins?.find((item) => item.name === "bitrix24-read");
+  const next = state.plugins?.find((item) => item.name === "bitrix24");
+  if (old?.enabled !== false || !next || next.trusted !== false) {
+    throw new Error("Отключите bitrix24-read и добавьте bitrix24 без доверия.");
+  }
+  const source = join2(root, "plugin-data", "bitrix24-read");
+  const target = join2(root, "plugin-data", "bitrix24");
+  const sourceInfo = await info(source);
+  if (sourceInfo && (!sourceInfo.isDirectory() || await realpath(source) !== source)) {
+    throw new Error("Обнаружен нестандартный путь к данным Bitrix24.");
+  }
+  const oldEnvPath = join2(plugins, "bitrix24-read.env");
+  const envPath = join2(plugins, "bitrix24.env");
+  if (await info(envPath) || await info(target) && (await readdir(target)).length > 0) {
+    throw new Error("В bitrix24 уже есть конфигурация или данные. Сначала проверьте состояние установки.");
+  }
+  const oldEnvInfo = await info(oldEnvPath);
+  if (!oldEnvInfo?.isFile() || (oldEnvInfo.mode & 511) !== 384 || await realpath(oldEnvPath) !== oldEnvPath) {
+    throw new Error("Для переноса нужен обычный bitrix24-read.env с правами 0600.");
+  }
+  if (await info(join2(source, "update.lock")) || await info(join2(source, "task-writes", "lock"))) {
+    throw new Error("Перед переносом проверьте незавершённую операцию или обновление.");
+  }
+  const employeePath = join2(source, "employees.json");
+  if (await info(employeePath)) {
+    if (await realpath(employeePath) !== employeePath) throw new Error("Обнаружен нестандартный файл кадровых данных.");
+    const journal = JSON.parse(await readFile2(employeePath, "utf8"));
+    if (Object.values(journal.drafts).some((draft) => draft.state === "queued" || draft.state === "running")) {
+      throw new Error("Сначала дождитесь завершения кадровых операций и проверьте квитанции.");
+    }
+  }
+  const env = await readFile2(oldEnvPath, "utf8");
+  const previousDefaults = parseEnv2(env).BITRIX24_SETTINGS_DEFAULTS;
+  if (previousDefaults !== void 0 && !["legacy", "restricted"].includes(previousDefaults)) {
+    throw new Error("В прежней конфигурации указан неизвестный режим по умолчанию.");
+  }
+  if (!await info(target)) await mkdir(target, { recursive: true, mode: 448 });
+  if (await realpath(target) !== target) throw new Error("Обнаружен нестандартный путь новых данных Bitrix24.");
+  const files = [];
+  const temporaryEnv = join2(plugins, `.bitrix24-migrate-${randomUUID2()}.tmp`);
+  try {
+    for (const name of ["settings.json", "settings-offer.json", "employees.json", "task-writes", "panels-offers", "update-jobs"]) {
+      await copyState(join2(source, name), join2(target, name), files);
+    }
+    const handle = await open2(temporaryEnv, "wx", 384);
+    try {
+      await handle.writeFile(previousDefaults === void 0 ? `${env.trimEnd()}
+BITRIX24_SETTINGS_DEFAULTS=legacy
+` : env);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await link(temporaryEnv, envPath);
+  } catch (error) {
+    for (const path of files.reverse()) await rm2(path, { recursive: true, force: true });
+    throw error;
+  } finally {
+    await rm2(temporaryEnv, { force: true });
+  }
+}
+
 // server/src/installer-main.ts
 async function readStdin() {
   const chunks = [];
@@ -203,7 +320,7 @@ async function readStdin() {
   for await (const chunk of process.stdin) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     bytes += buffer.byteLength;
-    if (bytes > 4096) throw new Error("\u0412\u0432\u0435\u0434\u0451\u043D\u043D\u043E\u0435 \u0437\u043D\u0430\u0447\u0435\u043D\u0438\u0435 \u0441\u043B\u0438\u0448\u043A\u043E\u043C \u0434\u043B\u0438\u043D\u043D\u043E\u0435.");
+    if (bytes > 4096) throw new Error("Введённое значение слишком длинное.");
     chunks.push(buffer);
   }
   return Buffer.concat(chunks).toString("utf8").trim();
@@ -211,17 +328,22 @@ async function readStdin() {
 async function main() {
   const envPath = process.argv[2];
   const attachmentsRoot = process.argv[3];
-  if (!envPath) throw new Error("\u041D\u0435 \u0443\u043A\u0430\u0437\u0430\u043D \u043F\u0443\u0442\u044C \u043A\u043E\u043D\u0444\u0438\u0433\u0443\u0440\u0430\u0446\u0438\u0438 \u043F\u043B\u0430\u0433\u0438\u043D\u0430.");
+  if (envPath === "--migrate") {
+    await migrateInstall(attachmentsRoot ?? "");
+    console.log("✓ Конфигурация и журналы Bitrix24 перенесены. Проверьте новую установку перед включением записи.");
+    return;
+  }
+  if (!envPath) throw new Error("Не указан путь конфигурации плагина.");
   const entered = await readStdin();
   const raw = entered || await readConfiguredWebhook(envPath);
-  if (!raw) throw new Error("Webhook \u043D\u0435 \u0432\u0432\u0435\u0434\u0451\u043D, \u0430 \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u043E\u0439 \u043A\u043E\u043D\u0444\u0438\u0433\u0443\u0440\u0430\u0446\u0438\u0438 \u043D\u0435\u0442.");
+  if (!raw) throw new Error("Webhook не введён, а сохранённой конфигурации нет.");
   const normalized = await probeWebhook(raw);
   await writeWebhookAtomic(envPath, normalized, attachmentsRoot);
-  console.log("\u2713 Webhook \u043F\u0440\u0438\u043D\u044F\u0442, \u0434\u043E\u0441\u0442\u0443\u043F \u043A \u043F\u0440\u043E\u0444\u0438\u043B\u044E \u0438 \u0437\u0430\u0434\u0430\u0447\u0430\u043C \u043F\u0440\u043E\u0432\u0435\u0440\u0435\u043D.");
-  console.log("\u2713 \u041A\u043E\u043D\u0444\u0438\u0433\u0443\u0440\u0430\u0446\u0438\u044F \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0430 \u0441 \u0437\u0430\u043A\u0440\u044B\u0442\u044B\u043C\u0438 \u043F\u0440\u0430\u0432\u0430\u043C\u0438.");
+  console.log("✓ Webhook принят, доступ к профилю и задачам проверен.");
+  console.log("✓ Конфигурация сохранена с закрытыми правами.");
 }
 main().catch((error) => {
-  const message = error instanceof Error ? error.message : "\u041D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u0430\u044F \u043E\u0448\u0438\u0431\u043A\u0430 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438.";
-  console.error(`\u2717 ${message}`);
+  const message = error instanceof Error ? error.message : "Неизвестная ошибка настройки.";
+  console.error(`✗ ${message}`);
   process.exitCode = 1;
 });

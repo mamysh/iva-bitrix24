@@ -30,7 +30,7 @@ for (const path of ["server/src/main.ts", "server/src/mcp-server.ts"]) {
 }
 
 assert.equal(packageJson.license, "MIT");
-assert.equal(manifest.name, "bitrix24-read");
+assert.equal(manifest.name, "bitrix24");
 assert.match(
   changelog,
   new RegExp(`^## ${packageJson.version.replaceAll(".", "\\.")} — `, "mu"),

@@ -16,7 +16,8 @@ type Job = Record<string, unknown> & {
   expectedSha: string;
   previousVersion: string;
   expectedVersion: string;
-  sourceBase: string;
+  source: string;
+  ref: string;
   lockPath?: string;
 };
 
@@ -44,26 +45,13 @@ async function save(path: string, job: Job): Promise<void> {
   await rename(temporary, path);
 }
 
-async function installedSha(job: Job): Promise<string> {
+async function installedEntry(job: Job): Promise<Record<string, unknown> | undefined> {
   const parsed: unknown = JSON.parse(await readFile(job.statePath, "utf8"));
   if (!parsed || typeof parsed !== "object" || !Array.isArray((parsed as { plugins?: unknown }).plugins))
-    return "";
-  const entry = (parsed as { plugins: Record<string, unknown>[] }).plugins.find(
+    return undefined;
+  return (parsed as { plugins: Record<string, unknown>[] }).plugins.find(
     (item) => item?.name === job.pluginName,
   );
-  return typeof entry?.sha === "string" ? entry.sha : "";
-}
-
-async function rollback(job: Job): Promise<"succeeded" | "failed"> {
-  if (!/^[a-f0-9]{40}$/u.test(job.previousSha)) return "failed";
-  try {
-    run(["plugin", "remove", job.pluginName]);
-    run(["plugin", "add", `${job.sourceBase}@${job.previousSha}`, "--trust"]);
-    run(["doctor"]);
-    return (await installedSha(job)) === job.previousSha ? "succeeded" : "failed";
-  } catch {
-    return "failed";
-  }
 }
 
 const jobPath = process.argv[2];
@@ -78,9 +66,17 @@ try {
   await save(jobPath, job);
   let stage = "plugin_update";
   try {
+    const entry = await installedEntry(job);
+    const sourceRef = typeof entry?.source === "string" ? entry.source.split("@").at(1) : undefined;
+    const registryRef = typeof entry?.ref === "string" && entry.ref ? entry.ref : "HEAD";
+    if (entry?.sha !== job.previousSha || entry.source !== job.source ||
+        (sourceRef || registryRef) !== job.ref ||
+        [sourceRef, registryRef].some(ref => ref && /^[a-f0-9]{40}$/u.test(ref))) {
+      throw new Error("PLUGIN_CHANGED_SINCE_CHECK");
+    }
     run(["plugin", "update", job.pluginName]);
     stage = "sha_verification";
-    const sha = await installedSha(job);
+    const sha = (await installedEntry(job))?.sha;
     if (sha !== job.expectedSha) throw new Error("SHA_MISMATCH");
     stage = "iva_doctor";
     run(["doctor"]);
@@ -95,25 +91,19 @@ try {
       error instanceof Error && /^[A-Z][A-Z0-9_]{2,80}$/u.test(error.message)
         ? error.message
         : "UPDATE_STEP_FAILED";
-    const current = await installedSha(job);
+    const current = (await installedEntry(job).catch(() => undefined))?.sha;
     job.installedSha = current;
     if (current === job.expectedSha) job.installedVersion = job.expectedVersion;
     if (current === job.previousSha) job.installedVersion = job.previousVersion;
     if (current === job.expectedSha) {
-      job.message = "Новая версия установилась, но не прошла диагностику; выполняется возврат предыдущей версии.";
-      job.rollbackStatus = await rollback(job);
-      if (job.rollbackStatus === "succeeded") {
-        job.status = "rolled_back";
-        job.installedSha = job.previousSha;
-        job.installedVersion = job.previousVersion;
-        job.message = "Новая версия не прошла проверку; предыдущая версия восстановлена и проверена.";
-      }
+      job.rollbackStatus = "manual_required";
+      job.message = "Новая версия осталась установленной, но проверка не прошла. Проверьте iva doctor в терминале и при необходимости восстановите предыдущий проверенный SHA.";
     } else if (current === job.previousSha) {
       job.rollbackStatus = "not_needed";
       job.message = "Обновление не применилось; предыдущая рабочая версия осталась на месте.";
     } else {
       job.rollbackStatus = "unsafe_state";
-      job.message = "Обновление завершилось в неизвестном состоянии; автоматический remove/add не выполнялся.";
+      job.message = "Обновление завершилось в неизвестном состоянии. Проверьте iva plugin list и iva doctor в терминале.";
     }
   }
   job.finishedAt = new Date().toISOString();

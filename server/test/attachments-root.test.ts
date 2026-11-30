@@ -9,11 +9,11 @@ test("old plugin installations recover default and custom vaults from verified w
   const root = await realpath(await mkdtemp(join(tmpdir(), "bitrix-root-")));
   t.after(() => rm(root, { recursive: true, force: true }));
   const data = join(root, "data");
-  await mkdir(join(data, "plugin-data", "bitrix24-read"), { recursive: true });
+  await mkdir(join(data, "plugin-data", "bitrix24"), { recursive: true });
   await mkdir(join(root, "current"));
   const wrapper = join(root, "iva");
   await writeFile(wrapper, `IVA_ROOT="${root}"\nIVA_DATA="${data}"\n`);
-  const env = { PLUGIN_DATA: join(data, "plugin-data", "bitrix24-read") };
+  const env = { PLUGIN_DATA: join(data, "plugin-data", "bitrix24") };
   await writeFile(join(root, ".env"), "OTHER_SETTING=private\n");
   assert.equal(
     await resolveAttachmentsRoot(env, wrapper),

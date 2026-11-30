@@ -28,7 +28,7 @@ function unavailableServer(
   updater: PluginUpdaterPort | null,
   settings: SettingsStore,
 ): McpServer {
-  const server = new McpServer({ name: "bitrix24-read", title: "Bitrix24", version: "1.0.0" });
+  const server = new McpServer({ name: "bitrix24", title: "Bitrix24", version: "1.1.0-rc.1" });
   registerUpdaterTools(server, updater);
   registerSettingsTool(server, new SettingsMenu(settings, { configured: false }));
   server.registerTool(
@@ -46,7 +46,7 @@ function unavailableServer(
       ],
     }),
   );
-  console.error(`[bitrix24-read] configuration unavailable: ${error.message}`);
+  console.error(`[bitrix24] configuration unavailable: ${error.message}`);
   return server;
 }
 

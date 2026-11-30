@@ -40,25 +40,13 @@ async function save(path, job2) {
   await chmod(temporary, 384);
   await rename(temporary, path);
 }
-async function installedSha(job2) {
+async function installedEntry(job2) {
   const parsed = JSON.parse(await readFile(job2.statePath, "utf8"));
   if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.plugins))
-    return "";
-  const entry = parsed.plugins.find(
+    return void 0;
+  return parsed.plugins.find(
     (item) => item?.name === job2.pluginName
   );
-  return typeof entry?.sha === "string" ? entry.sha : "";
-}
-async function rollback(job2) {
-  if (!/^[a-f0-9]{40}$/u.test(job2.previousSha)) return "failed";
-  try {
-    run(["plugin", "remove", job2.pluginName]);
-    run(["plugin", "add", `${job2.sourceBase}@${job2.previousSha}`, "--trust"]);
-    run(["doctor"]);
-    return await installedSha(job2) === job2.previousSha ? "succeeded" : "failed";
-  } catch {
-    return "failed";
-  }
 }
 var jobPath = process.argv[2];
 if (!jobPath) process.exit(2);
@@ -70,39 +58,39 @@ try {
   await save(jobPath, job);
   let stage = "plugin_update";
   try {
+    const entry = await installedEntry(job);
+    const sourceRef = typeof entry?.source === "string" ? entry.source.split("@").at(1) : void 0;
+    const registryRef = typeof entry?.ref === "string" && entry.ref ? entry.ref : "HEAD";
+    if (entry?.sha !== job.previousSha || entry.source !== job.source || (sourceRef || registryRef) !== job.ref || [sourceRef, registryRef].some((ref) => ref && /^[a-f0-9]{40}$/u.test(ref))) {
+      throw new Error("PLUGIN_CHANGED_SINCE_CHECK");
+    }
     run(["plugin", "update", job.pluginName]);
     stage = "sha_verification";
-    const sha = await installedSha(job);
+    const sha = (await installedEntry(job))?.sha;
     if (sha !== job.expectedSha) throw new Error("SHA_MISMATCH");
     stage = "iva_doctor";
     run(["doctor"]);
     job.status = "succeeded";
     job.installedSha = sha;
     job.installedVersion = job.expectedVersion;
-    job.message = "\u041F\u043B\u0430\u0433\u0438\u043D \u043E\u0431\u043D\u043E\u0432\u043B\u0451\u043D, \u0448\u0442\u0430\u0442\u043D\u0430\u044F \u0434\u0438\u0430\u0433\u043D\u043E\u0441\u0442\u0438\u043A\u0430 Iva \u043F\u0440\u043E\u0448\u043B\u0430.";
+    job.message = "Плагин обновлён, штатная диагностика Iva прошла.";
   } catch (error) {
     job.status = "failed";
     job.failureStage = stage;
     job.failureCode = error instanceof Error && /^[A-Z][A-Z0-9_]{2,80}$/u.test(error.message) ? error.message : "UPDATE_STEP_FAILED";
-    const current = await installedSha(job);
+    const current = (await installedEntry(job).catch(() => void 0))?.sha;
     job.installedSha = current;
     if (current === job.expectedSha) job.installedVersion = job.expectedVersion;
     if (current === job.previousSha) job.installedVersion = job.previousVersion;
     if (current === job.expectedSha) {
-      job.message = "\u041D\u043E\u0432\u0430\u044F \u0432\u0435\u0440\u0441\u0438\u044F \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u043B\u0430\u0441\u044C, \u043D\u043E \u043D\u0435 \u043F\u0440\u043E\u0448\u043B\u0430 \u0434\u0438\u0430\u0433\u043D\u043E\u0441\u0442\u0438\u043A\u0443; \u0432\u044B\u043F\u043E\u043B\u043D\u044F\u0435\u0442\u0441\u044F \u0432\u043E\u0437\u0432\u0440\u0430\u0442 \u043F\u0440\u0435\u0434\u044B\u0434\u0443\u0449\u0435\u0439 \u0432\u0435\u0440\u0441\u0438\u0438.";
-      job.rollbackStatus = await rollback(job);
-      if (job.rollbackStatus === "succeeded") {
-        job.status = "rolled_back";
-        job.installedSha = job.previousSha;
-        job.installedVersion = job.previousVersion;
-        job.message = "\u041D\u043E\u0432\u0430\u044F \u0432\u0435\u0440\u0441\u0438\u044F \u043D\u0435 \u043F\u0440\u043E\u0448\u043B\u0430 \u043F\u0440\u043E\u0432\u0435\u0440\u043A\u0443; \u043F\u0440\u0435\u0434\u044B\u0434\u0443\u0449\u0430\u044F \u0432\u0435\u0440\u0441\u0438\u044F \u0432\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0430 \u0438 \u043F\u0440\u043E\u0432\u0435\u0440\u0435\u043D\u0430.";
-      }
+      job.rollbackStatus = "manual_required";
+      job.message = "Новая версия осталась установленной, но проверка не прошла. Проверьте iva doctor в терминале и при необходимости восстановите предыдущий проверенный SHA.";
     } else if (current === job.previousSha) {
       job.rollbackStatus = "not_needed";
-      job.message = "\u041E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435 \u043D\u0435 \u043F\u0440\u0438\u043C\u0435\u043D\u0438\u043B\u043E\u0441\u044C; \u043F\u0440\u0435\u0434\u044B\u0434\u0443\u0449\u0430\u044F \u0440\u0430\u0431\u043E\u0447\u0430\u044F \u0432\u0435\u0440\u0441\u0438\u044F \u043E\u0441\u0442\u0430\u043B\u0430\u0441\u044C \u043D\u0430 \u043C\u0435\u0441\u0442\u0435.";
+      job.message = "Обновление не применилось; предыдущая рабочая версия осталась на месте.";
     } else {
       job.rollbackStatus = "unsafe_state";
-      job.message = "\u041E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435 \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u043B\u043E\u0441\u044C \u0432 \u043D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u043E\u043C \u0441\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0438; \u0430\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u0435\u0441\u043A\u0438\u0439 remove/add \u043D\u0435 \u0432\u044B\u043F\u043E\u043B\u043D\u044F\u043B\u0441\u044F.";
+      job.message = "Обновление завершилось в неизвестном состоянии. Проверьте iva plugin list и iva doctor в терминале.";
     }
   }
   job.finishedAt = (/* @__PURE__ */ new Date()).toISOString();

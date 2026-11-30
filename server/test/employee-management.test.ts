@@ -35,7 +35,7 @@ import { serverFromEnvironment } from "../src/main.ts";
 type Raw = Record<string, unknown>;
 const base = {
   schema: "iva-panels/rpc-v1",
-  plugin: "bitrix24-read",
+  plugin: "bitrix24",
   pluginVersion: PANELS_VERSION,
 };
 const token = (n = 1) => n.toString(16).padStart(24, "0");

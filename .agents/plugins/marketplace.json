@@ -2,7 +2,7 @@
   "name": "iva-bitrix24",
   "plugins": [
     {
-      "name": "bitrix24-read",
+      "name": "bitrix24",
       "source": {
         "source": "git-subdir",
         "url": "https://github.com/mamysh/iva-bitrix24.git",

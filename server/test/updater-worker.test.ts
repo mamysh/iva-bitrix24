@@ -13,6 +13,7 @@ const OLD = "1".repeat(40);
 const NEW = "2".repeat(40);
 const OLD_VERSION = "0.4.0-rc.3";
 const NEW_VERSION = "0.4.0";
+const SOURCE = "mamysh/iva-bitrix24/plugin";
 
 test("worker leaves a short response-delivery window by default", () => {
   assert.equal(UPDATE_START_DELAY_MS, 5_000);
@@ -23,7 +24,7 @@ test("worker leaves a short response-delivery window by default", () => {
 
 async function fixture(
   t: import("node:test").TestContext,
-  mode: "success" | "doctor-failure" | "update-failure",
+  mode: "success" | "doctor-failure" | "update-failure" | "pinned",
 ) {
   const root = await mkdtemp(join(tmpdir(), "iva-bitrix24-worker-"));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -36,7 +37,7 @@ async function fixture(
   await writeFile(lockPath, "locked\n", { mode: 0o600 });
   await writeFile(
     statePath,
-    JSON.stringify({ plugins: [{ name: "bitrix24-read", sha: OLD }] }),
+    JSON.stringify({ plugins: [{ name: "bitrix24", sha: OLD, source: SOURCE, ref: mode === "pinned" ? OLD : "HEAD" }] }),
   );
   const fake = `#!${process.execPath}
 const fs = require("node:fs");
@@ -54,7 +55,7 @@ if (a === "doctor") {
   process.exit(process.env.TEST_MODE === "doctor-failure" && n === 1 ? 1 : 0);
 }
 if (a === "plugin" && b === "remove") { save({plugins:[]}); process.exit(0); }
-if (a === "plugin" && b === "add") { const sha=c.slice(c.lastIndexOf("@")+1); save({plugins:[{name:"bitrix24-read",sha}]}); process.exit(0); }
+if (a === "plugin" && b === "add") { const sha=c.slice(c.lastIndexOf("@")+1); save({plugins:[{name:"bitrix24",sha}]}); process.exit(0); }
 process.exit(2);
 `;
   const iva = join(bin, "iva");
@@ -67,13 +68,14 @@ process.exit(2);
       id: "test",
       status: "queued",
       action: "update",
-      pluginName: "bitrix24-read",
+      pluginName: "bitrix24",
       statePath,
       previousSha: OLD,
       expectedSha: NEW,
       previousVersion: OLD_VERSION,
       expectedVersion: NEW_VERSION,
-      sourceBase: "mamysh/iva-bitrix24/plugin",
+      source: SOURCE,
+      ref: "HEAD",
       lockPath,
     }),
   );
@@ -103,13 +105,13 @@ test("worker verifies the installed SHA and doctor", async (t) => {
   await assert.rejects(readFile(done.lockPath), /ENOENT/u);
 });
 
-test("worker restores the previous SHA when doctor fails", async (t) => {
+test("worker keeps the plugin installed and reports manual recovery when doctor fails", async (t) => {
   const done = await fixture(t, "doctor-failure");
   assert.equal(done.result.status, 0, done.result.stderr);
-  assert.equal(done.job.status, "rolled_back");
-  assert.equal(done.job.rollbackStatus, "succeeded");
-  assert.equal(done.job.installedSha, OLD);
-  assert.equal(done.job.installedVersion, OLD_VERSION);
+  assert.equal(done.job.status, "failed");
+  assert.equal(done.job.rollbackStatus, "manual_required");
+  assert.equal(done.job.installedSha, NEW);
+  assert.equal(done.job.installedVersion, NEW_VERSION);
   assert.equal(done.job.failureStage, "iva_doctor");
   assert.equal(done.job.failureCode, "IVA_CLI_FAILED");
   await assert.rejects(readFile(done.lockPath), /ENOENT/u);
@@ -124,5 +126,13 @@ test("worker leaves the previous version installed when update fails before movi
   assert.equal(done.job.installedVersion, OLD_VERSION);
   assert.equal(done.job.failureStage, "plugin_update");
   assert.equal(done.job.failureCode, "IVA_CLI_FAILED");
+  await assert.rejects(readFile(done.lockPath), /ENOENT/u);
+});
+
+test("a queued worker leaves a newly pinned installation untouched", async (t) => {
+  const done = await fixture(t, "pinned");
+  assert.equal(done.result.status, 0, done.result.stderr);
+  assert.equal(done.job.installedSha, OLD);
+  assert.equal(done.job.failureCode, "PLUGIN_CHANGED_SINCE_CHECK");
   await assert.rejects(readFile(done.lockPath), /ENOENT/u);
 });
