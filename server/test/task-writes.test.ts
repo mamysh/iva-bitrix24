@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { link, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BitrixClient } from "../src/bitrix-client.ts";
@@ -173,15 +173,12 @@ test("preview creates no portal writes; application freezes fields and replay us
   });
   assert.equal(writes(f.calls).length, 0);
   assert.match(
-    preview.approvalPrompt.prompt,
+    preview.previewText,
     /Ответственный: Иван Тестов/u,
   );
-  assert.match(preview.approvalPrompt.prompt, /Наблюдатели/u);
-  assert.deepEqual(
-    preview.approvalPrompt.options.map((o) => o.id),
-    ["confirm", "cancel"],
-  );
-  const result = await f.writer.apply(preview.draftId);
+  assert.match(preview.previewText, /Наблюдатели/u);
+  assert.equal((preview.richApproval.markdown.match(/<tg-button type=/gu) ?? []).length, 2);
+  const result = await f.writer.apply(preview.draftId, preview.richApproval.confirmReply);
   assert.equal(result.state, "applied");
   assert.equal(result.taskId, 21);
   assert.equal(writes(f.calls).length, 4);
@@ -197,7 +194,7 @@ test("preview creates no portal writes; application freezes fields and replay us
     TASK_CONTROL: "Y",
     UF_TEST: "текст",
   });
-  assert.deepEqual(await f.writer.apply(preview.draftId), result);
+  assert.deepEqual(await f.writer.apply(preview.draftId, preview.richApproval.confirmReply), result);
   assert.equal(writes(f.calls).length, 4);
 });
 
@@ -205,12 +202,12 @@ test("cancellation, correction and expiration prevent using an old preview", asy
   const f = await fixture(t);
   const first = await f.writer.prepare(create);
   const next = await f.writer.prepare({ ...create, title: "Исправлено" });
-  await assert.rejects(f.writer.apply(first.draftId), /DRAFT_SUPERSEDED/u);
+  await assert.rejects(f.writer.apply(first.draftId, first.richApproval.confirmReply), /DRAFT_SUPERSEDED/u);
   await f.writer.cancel(next.draftId);
-  await assert.rejects(f.writer.apply(next.draftId));
+  await assert.rejects(f.writer.apply(next.draftId, next.richApproval.confirmReply));
   const last = await f.writer.prepare(create);
   f.advance(31 * 60_000);
-  await assert.rejects(f.writer.apply(last.draftId), /DRAFT_EXPIRED/u);
+  await assert.rejects(f.writer.apply(last.draftId, last.richApproval.confirmReply), /DRAFT_EXPIRED/u);
   assert.equal(writes(f.calls).length, 0);
 });
 
@@ -220,7 +217,7 @@ test("reassignment uses portal permissions without department restrictions", asy
   f.task.responsibleId = "123";
   f.task.action.edit = false;
   const preview = await f.writer.prepare({ action: "reassign", taskId: 20, responsibleId: 8 });
-  assert.equal((await f.writer.apply(preview.draftId)).state, "applied");
+  assert.equal((await f.writer.apply(preview.draftId, preview.richApproval.confirmReply)).state, "applied");
   assert.deepEqual(writes(f.calls)[0]?.params, { taskId: 20, fields: { RESPONSIBLE_ID: 8 } });
   assert.equal(f.calls.some(c => c.method === "department.get"), false);
 });
@@ -233,7 +230,7 @@ test("rechecks rights, task state and chat route after preview", async (t) => {
     responsibleId: 8,
   });
   f.task.changedDate = "2026-10-02T12:00:00+03:00";
-  await assert.rejects(f.writer.apply(preview.draftId), /TASK_CHANGED_SINCE_PREVIEW/u);
+  await assert.rejects(f.writer.apply(preview.draftId, preview.richApproval.confirmReply), /TASK_CHANGED_SINCE_PREVIEW/u);
   const deadline = await f.writer.prepare({
     action: "deadline",
     taskId: 20,
@@ -241,7 +238,7 @@ test("rechecks rights, task state and chat route after preview", async (t) => {
   });
   f.task.deadline = "2026-10-12T18:00:00+03:00";
   await assert.rejects(
-    f.writer.apply(deadline.draftId),
+    f.writer.apply(deadline.draftId, deadline.richApproval.confirmReply),
     /TASK_CHANGED_SINCE_PREVIEW/u,
   );
   const comment = await f.writer.prepare({
@@ -251,12 +248,12 @@ test("rechecks rights, task state and chat route after preview", async (t) => {
   });
   f.task.chatId = "45";
   await assert.rejects(
-    f.writer.apply(comment.draftId),
+    f.writer.apply(comment.draftId, comment.richApproval.confirmReply),
     /TASK_CHANGED_SINCE_PREVIEW/u,
   );
   const close = await f.writer.prepare({ action: "complete", taskId: 20 });
   f.task.action.complete = false;
-  await assert.rejects(f.writer.apply(close.draftId), /ACTION_NOT_ALLOWED/u);
+  await assert.rejects(f.writer.apply(close.draftId, close.richApproval.confirmReply), /ACTION_NOT_ALLOWED/u);
   assert.equal(writes(f.calls).length, 0);
 });
 
@@ -270,7 +267,7 @@ test("maps close and rework to the correct status operation", async (t) => {
   ] as const) {
     f.task.status = status;
     const preview = await f.writer.prepare({ action, taskId: 20 });
-    assert.equal((await f.writer.apply(preview.draftId)).state, "applied");
+    assert.equal((await f.writer.apply(preview.draftId, preview.richApproval.confirmReply)).state, "applied");
     assert.equal(writes(f.calls).at(-1)?.method, method);
   }
   f.task.status = "3";
@@ -287,7 +284,7 @@ test("comment routes to task chat, legacy only when no chat exists", async (t) =
     taskId: 20,
     message: "Готово",
   });
-  await f.writer.apply(preview.draftId);
+  await f.writer.apply(preview.draftId, preview.richApproval.confirmReply);
   assert.deepEqual(writes(f.calls).at(-1), {
     method: "im.message.add",
     params: { DIALOG_ID: "chat44", MESSAGE: "Готово" },
@@ -298,7 +295,7 @@ test("comment routes to task chat, legacy only when no chat exists", async (t) =
     taskId: 20,
     message: "Правки",
   });
-  await f.writer.apply(preview.draftId);
+  await f.writer.apply(preview.draftId, preview.richApproval.confirmReply);
   assert.equal(writes(f.calls).at(-1)?.method, "task.commentitem.add");
   assert.deepEqual(writes(f.calls).at(-1)?.params, {
     "0": 20,
@@ -321,10 +318,10 @@ test("upload is bound to vault bytes and task chat; rejects traversal and escape
   };
   let preview = await f.writer.prepare(input);
   await writeFile(join(f.root, "report.txt"), "Изменён");
-  await assert.rejects(f.writer.apply(preview.draftId), /UPLOAD_FILE_CHANGED/u);
+  await assert.rejects(f.writer.apply(preview.draftId, preview.richApproval.confirmReply), /UPLOAD_FILE_CHANGED/u);
   assert.equal(writes(f.calls).length, 0);
   preview = await f.writer.prepare(input);
-  await f.writer.apply(preview.draftId);
+  await f.writer.apply(preview.draftId, preview.richApproval.confirmReply);
   const uploaded = writes(f.calls).at(-1)!;
   assert.equal(uploaded.method, "im.v2.File.upload");
   assert.equal(uploaded.params.dialogId, "chat44");
@@ -355,10 +352,10 @@ test("a lost mutation response never retries; partial creation retains task and 
     return undefined;
   });
   let preview = await f.writer.prepare(create);
-  let result = await f.writer.apply(preview.draftId);
+  let result = await f.writer.apply(preview.draftId, preview.richApproval.confirmReply);
   assert.equal(result.state, "unknown");
   assert.equal(result.error, "WRITE_RESULT_UNKNOWN");
-  await f.writer.apply(preview.draftId);
+  await f.writer.apply(preview.draftId, preview.richApproval.confirmReply);
   assert.equal(writes(f.calls).length, 1);
   const restarted = new TaskWriter(f.client, f.root, f.root);
   assert.equal((await restarted.status(preview.draftId)).state, "unknown");
@@ -368,7 +365,7 @@ test("a lost mutation response never retries; partial creation retains task and 
       : undefined,
   );
   preview = await f.writer.prepare({ ...create, checklist: ["Проверить"] });
-  result = await f.writer.apply(preview.draftId);
+  result = await f.writer.apply(preview.draftId, preview.richApproval.confirmReply);
   assert.equal(result.state, "partial");
   assert.equal(result.taskId, 21);
   assert.equal(result.completedChecklistItems, 0);
@@ -385,8 +382,8 @@ test("concurrent apply sends exactly one write and refuses a forged draft identi
   const f = await fixture(t);
   const preview = await f.writer.prepare(create);
   const result = await Promise.allSettled([
-    f.writer.apply(preview.draftId),
-    f.writer.apply(preview.draftId),
+    f.writer.apply(preview.draftId, preview.richApproval.confirmReply),
+    f.writer.apply(preview.draftId, preview.richApproval.confirmReply),
   ]);
   assert.equal(result.filter((r) => r.status === "fulfilled").length, 1);
   assert.equal(writes(f.calls).length, 1);
@@ -419,13 +416,13 @@ test("native plain preview preserves literal task values without Markdown escape
   const description =
     "Строка 1\n## чужой заголовок\n[ссылка](https://example.com)";
   const preview = await f.writer.prepare({ ...create, title, description });
-  assert.match(preview.approvalPrompt.prompt, /^Создать задачу/u);
-  assert.match(preview.approvalPrompt.prompt, /Название: /u);
-  assert.ok(preview.approvalPrompt.prompt.includes(title));
-  assert.ok(preview.approvalPrompt.prompt.includes(description));
-  assert.ok(preview.approvalPrompt.prompt.includes("Строка 1"));
-  assert.doesNotMatch(preview.approvalPrompt.prompt, /<details>/u);
-  await f.writer.apply(preview.draftId);
+  assert.match(preview.previewText, /^Создать задачу/u);
+  assert.match(preview.previewText, /Название: /u);
+  assert.ok(preview.previewText.includes(title));
+  assert.ok(preview.previewText.includes(description));
+  assert.ok(preview.previewText.includes("Строка 1"));
+  assert.doesNotMatch(preview.previewText, /<details>/u);
+  await f.writer.apply(preview.draftId, preview.richApproval.confirmReply);
   assert.deepEqual(writes(f.calls)[0]?.params.fields, {
     TITLE: title,
     DESCRIPTION: description,
@@ -452,10 +449,10 @@ test("editing a card adds observers without dropping existing ones and appends c
     checklist: ["Один", "Два", "Три"],
   });
   assert.equal(writes(f.calls).length, 0);
-  assert.match(p.approvalPrompt.prompt, /Наблюдатели после правки/u);
-  assert.match(p.approvalPrompt.prompt, /ID 8/u);
-  assert.match(p.approvalPrompt.prompt, /ID 9/u);
-  const r = await f.writer.apply(p.draftId);
+  assert.match(p.previewText, /Наблюдатели после правки/u);
+  assert.match(p.previewText, /ID 8/u);
+  assert.match(p.previewText, /ID 9/u);
+  const r = await f.writer.apply(p.draftId, p.richApproval.confirmReply);
   assert.equal(r.state, "applied");
   assert.equal(r.taskId, 20);
   assert.equal(r.completedChecklistItems, 3);
@@ -495,10 +492,10 @@ test("one preview approves card changes, a comment and a file, and replay never 
   });
   assert.equal(writes(f.calls).length, 0);
   for (const v of ["одно подтверждение", "ID 9", "Проверить", "тест", "test"])
-    assert.ok(p.approvalPrompt.prompt.includes(v));
-  assert.equal(p.approvalPrompt.options.length, 2);
-  assert.equal(p.approvalPrompt.prompt.match(/Задача №20/gu)?.length, 1);
-  const r = await f.writer.apply(p.draftId);
+    assert.ok(p.previewText.includes(v));
+  assert.equal((p.richApproval.markdown.match(/<tg-button type=/gu) ?? []).length, 2);
+  assert.equal(p.previewText.match(/Задача №20/gu)?.length, 1);
+  const r = await f.writer.apply(p.draftId, p.richApproval.confirmReply);
   assert.equal(r.state, "applied");
   assert.equal(r.completedOperations, 3);
   const ops = r.operations as Record<string, unknown>[];
@@ -518,7 +515,7 @@ test("one preview approves card changes, a comment and a file, and replay never 
       "im.v2.File.upload",
     ],
   );
-  assert.deepEqual(await f.writer.apply(p.draftId), r);
+  assert.deepEqual(await f.writer.apply(p.draftId, p.richApproval.confirmReply), r);
   assert.equal(writes(f.calls).length, 5);
 });
 
@@ -534,10 +531,10 @@ test("batch validates every file and snapshot before any write; cancel cancels t
   } as const;
   const p = await f.writer.prepare({ ...input, actions: [...input.actions] });
   await writeFile(join(f.root, "test.txt"), "Изменён");
-  await assert.rejects(f.writer.apply(p.draftId), /UPLOAD_FILE_CHANGED/u);
+  await assert.rejects(f.writer.apply(p.draftId, p.richApproval.confirmReply), /UPLOAD_FILE_CHANGED/u);
   assert.equal(writes(f.calls).length, 0);
   await f.writer.cancel(p.draftId);
-  await assert.rejects(f.writer.apply(p.draftId));
+  await assert.rejects(f.writer.apply(p.draftId, p.richApproval.confirmReply));
   assert.equal(writes(f.calls).length, 0);
 });
 
@@ -559,7 +556,7 @@ test("failed or lost batch operation stops the remainder and retains exact progr
         { action: "complete", taskId: 20 },
       ],
     });
-    const r = await f.writer.apply(p.draftId);
+    const r = await f.writer.apply(p.draftId, p.richApproval.confirmReply);
     assert.equal(r.state, "partial");
     assert.equal(r.completedOperations, 1);
     assert.equal(r.doNotRetry, true);
@@ -568,7 +565,7 @@ test("failed or lost batch operation stops the remainder and retains exact progr
     assert.equal(ops[1]?.state, lost ? "unknown" : "failed");
     assert.equal(writes(f.calls).length, 2);
     const restarted = new TaskWriter(f.client, f.root, f.root);
-    assert.deepEqual(await restarted.apply(p.draftId), r);
+    assert.deepEqual(await restarted.apply(p.draftId, p.richApproval.confirmReply), r);
     assert.equal(writes(f.calls).length, 2);
   }
 });
@@ -585,7 +582,7 @@ test("edit clears requested fields, preserves others, checks rights, and refuses
     description: "",
     tags: [],
   });
-  const r = await f.writer.apply(p.draftId);
+  const r = await f.writer.apply(p.draftId, p.richApproval.confirmReply);
   assert.equal(r.state, "applied");
   assert.deepEqual(writes(f.calls)[0]?.params.fields, {
     DESCRIPTION: "",
@@ -601,7 +598,7 @@ test("edit clears requested fields, preserves others, checks rights, and refuses
   });
   Object.assign(f.task, { auditors: ["8", "10"] });
   await assert.rejects(
-    f.writer.apply(next.draftId),
+    f.writer.apply(next.draftId, next.richApproval.confirmReply),
     /TASK_CHANGED_SINCE_PREVIEW/u,
   );
   f.task.action.edit = false;
@@ -633,7 +630,7 @@ test("existing checklist entries can be renamed and completed without replacing 
     taskId: 20,
     checklistUpdates: [{ id: 101, title: "Проверено", completed: true }],
   });
-  assert.equal((await f.writer.apply(p.draftId)).state, "applied");
+  assert.equal((await f.writer.apply(p.draftId, p.richApproval.confirmReply)).state, "applied");
   assert.deepEqual(writes(f.calls), [
     {
       method: "task.checklistitem.update",
@@ -667,10 +664,10 @@ test("unknown upload response is never advertised as sent or retried", async (t)
     taskId: 20,
     path: "test.txt",
   });
-  const r = await f.writer.apply(p.draftId);
+  const r = await f.writer.apply(p.draftId, p.richApproval.confirmReply);
   assert.notEqual(r.state, "applied");
   assert.equal(r.error, "WRITE_RESULT_UNKNOWN");
-  await f.writer.apply(p.draftId);
+  await f.writer.apply(p.draftId, p.richApproval.confirmReply);
   assert.equal(writes(f.calls).length, 1);
 });
 
@@ -714,12 +711,12 @@ test("creation with checklist, comment and file uses one preview and only the re
   });
   assert.equal(writes(f.calls).length, 0);
   assert.match(
-    p.approvalPrompt.prompt,
+    p.previewText,
     /Комментарий в обсуждение новой задачи/u,
   );
-  assert.equal(p.approvalPrompt.prompt.includes("undefined:"), false);
-  assert.equal(p.approvalPrompt.prompt.includes('"path"'), false);
-  const r = await f.writer.apply(p.draftId);
+  assert.equal(p.previewText.includes("undefined:"), false);
+  assert.equal(p.previewText.includes('"path"'), false);
+  const r = await f.writer.apply(p.draftId, p.richApproval.confirmReply);
   assert.equal(r.state, "applied");
   assert.equal(r.taskId, 21);
   assert.deepEqual(
@@ -740,7 +737,7 @@ test("creation with checklist, comment and file uses one preview and only the re
   assert.deepEqual((r.operations as Record<string, unknown>[])[0]?.files, [
     { fileId: 55, messageId: 66, name: "report.txt" },
   ]);
-  await f.writer.apply(p.draftId);
+  await f.writer.apply(p.draftId, p.richApproval.confirmReply);
   assert.equal(writes(f.calls).length, 5);
 });
 
@@ -750,7 +747,7 @@ test("creation checks every attached file before creating and preserves the new 
   const input = { ...create, uploads: [{ path: "report.txt" }] };
   const p = await f.writer.prepare(input);
   await writeFile(join(f.root, "report.txt"), "Changed");
-  await assert.rejects(f.writer.apply(p.draftId), /UPLOAD_FILE_CHANGED/u);
+  await assert.rejects(f.writer.apply(p.draftId, p.richApproval.confirmReply), /UPLOAD_FILE_CHANGED/u);
   assert.equal(writes(f.calls).length, 0);
   f.intercept((method, params) =>
     method === "tasks.task.get" && params.taskId === 21
@@ -760,11 +757,11 @@ test("creation checks every attached file before creating and preserves the new 
       : undefined,
   );
   const next = await f.writer.prepare(input);
-  const r = await f.writer.apply(next.draftId);
+  const r = await f.writer.apply(next.draftId, next.richApproval.confirmReply);
   assert.equal(r.state, "partial");
   assert.equal(r.taskId, 21);
   assert.equal(r.error, "TASK_CHAT_UNAVAILABLE");
-  await f.writer.apply(next.draftId);
+  await f.writer.apply(next.draftId, next.richApproval.confirmReply);
   assert.equal(writes(f.calls).length, 1);
 });
 
@@ -782,12 +779,12 @@ test("batch refuses a task changed after preflight but before its first write", 
       return Response.json({result: {task: {...f.task, id: "22", changedDate: writes(f.calls).length > 0 ? "2026-10-04T12:00:00+03:00" : f.task.changedDate}}});
     return undefined;
   });
-  const receipt = await f.writer.apply(preview.draftId);
+  const receipt = await f.writer.apply(preview.draftId, preview.richApproval.confirmReply);
   assert.equal(receipt.state, "partial");
   assert.equal(receipt.error, "TASK_CHANGED_SINCE_PREVIEW");
   assert.equal(receipt.completedOperations, 1);
   assert.deepEqual(writes(f.calls).map(v => v.method), ["im.message.add"]);
-  await f.writer.apply(preview.draftId);
+  await f.writer.apply(preview.draftId, preview.richApproval.confirmReply);
   assert.equal(writes(f.calls).length, 1);
 });
 
@@ -801,14 +798,14 @@ test("one approval completes all checklist edits with official null responses th
     { action: "comment", taskId: 20, message: "Готово" },
     { action: "reassign", taskId: 20, responsibleId: 8 },
   ] });
-  assert.match(p.approvalPrompt.prompt, /^Все изменения — одно подтверждение/u);
-  assert.doesNotMatch(p.approvalPrompt.prompt, /completed|\*\*|###/u);
-  const r = await f.writer.apply(p.draftId);
+  assert.match(p.previewText, /^Все изменения — одно подтверждение/u);
+  assert.doesNotMatch(p.previewText, /completed|\*\*|###/u);
+  const r = await f.writer.apply(p.draftId, p.richApproval.confirmReply);
   assert.equal(r.state, "applied");
   assert.equal(r.completedOperations, 3);
   assert.equal(r.completedWrites, 5);
   assert.deepEqual(writes(f.calls).map(c => c.method), ["task.checklistitem.update", "task.checklistitem.update", "task.checklistitem.update", "im.message.add", "tasks.task.update"]);
-  await f.writer.apply(p.draftId);
+  await f.writer.apply(p.draftId, p.richApproval.confirmReply);
   assert.equal(writes(f.calls).length, 5);
 });
 
@@ -820,17 +817,17 @@ test("project Kanban stage resolves its name, checks portal rights and freezes p
     32: { ID: "32", TITLE: "Проверка", ENTITY_ID: "9", ENTITY_TYPE: "G", SORT: "200" },
   } }) : method === "task.stages.canmovetask" ? Response.json({ result: allowed }) : undefined);
   const p = await f.writer.prepare({ action: "stage", taskId: 20, stageId: 32 });
-  assert.match(p.approvalPrompt.prompt, /Новая стадия: Проверка/u);
-  assert.equal((await f.writer.apply(p.draftId)).state, "applied");
+  assert.match(p.previewText, /Новая стадия: Проверка/u);
+  assert.equal((await f.writer.apply(p.draftId, p.richApproval.confirmReply)).state, "applied");
   assert.deepEqual(writes(f.calls)[0], { method: "task.stages.movetask", params: { id: 20, stageId: 32 } });
   await assert.rejects(f.writer.prepare({ action: "stage", taskId: 20, stageId: 99 }), /STAGE_NOT_IN_TASK_PROJECT/u);
   const next = await f.writer.prepare({ action: "stage", taskId: 20, stageId: 32 });
   allowed = false;
-  await assert.rejects(f.writer.apply(next.draftId), /ACTION_NOT_ALLOWED/u);
+  await assert.rejects(f.writer.apply(next.draftId, next.richApproval.confirmReply), /ACTION_NOT_ALLOWED/u);
   allowed = true;
   const changed = await f.writer.prepare({ action: "stage", taskId: 20, stageId: 32 });
   Object.assign(f.task, { stageId: "30" });
-  await assert.rejects(f.writer.apply(changed.draftId), /TASK_CHANGED_SINCE_PREVIEW/u);
+  await assert.rejects(f.writer.apply(changed.draftId, changed.richApproval.confirmReply), /TASK_CHANGED_SINCE_PREVIEW/u);
   assert.equal(writes(f.calls).length, 1);
 });
 
@@ -846,15 +843,15 @@ test("file deletion is bound to the task chat and sender and verifies a true res
   await assert.rejects(f.writer.prepare({ action: "delete_file", taskId: 20, messageId: 66, fileId: 55 }), /FILE_DELETE_NOT_ALLOWED/u);
   author = 123;
   const p = await f.writer.prepare({ action: "delete_file", taskId: 20, messageId: 66, fileId: 55 });
-  assert.match(p.approvalPrompt.prompt, /report.txt/u);
-  const r = await f.writer.apply(p.draftId);
+  assert.match(p.previewText, /report.txt/u);
+  const r = await f.writer.apply(p.draftId, p.richApproval.confirmReply);
   assert.equal(r.state, "applied");
   assert.deepEqual(writes(f.calls)[0], { method: "im.disk.file.delete", params: { CHAT_ID: 44, FILE_ID: 55 } });
-  await f.writer.apply(p.draftId);
+  await f.writer.apply(p.draftId, p.richApproval.confirmReply);
   assert.equal(writes(f.calls).length, 1);
   deleted = false; noop = true;
   const next = await f.writer.prepare({ action: "delete_file", taskId: 20, messageId: 66, fileId: 55 });
-  const unknown = await f.writer.apply(next.draftId);
+  const unknown = await f.writer.apply(next.draftId, next.richApproval.confirmReply);
   assert.equal(unknown.error, "WRITE_RESULT_UNKNOWN");
   assert.notEqual(unknown.state, "applied");
 });
@@ -868,9 +865,9 @@ test("message deletion cannot address a message outside the current task chat", 
   await assert.rejects(f.writer.prepare({ action: "delete_message", taskId: 20, messageId: 99 }), /MESSAGE_NOT_IN_TASK_CHAT/u);
   const stale = await f.writer.prepare({ action: "delete_message", taskId: 20, messageId: 66 });
   messageText = "Правка";
-  await assert.rejects(f.writer.apply(stale.draftId), /TASK_CHANGED_SINCE_PREVIEW/u);
+  await assert.rejects(f.writer.apply(stale.draftId, stale.richApproval.confirmReply), /TASK_CHANGED_SINCE_PREVIEW/u);
   const p = await f.writer.prepare({ action: "delete_message", taskId: 20, messageId: 66 });
-  assert.equal((await f.writer.apply(p.draftId)).state, "applied");
+  assert.equal((await f.writer.apply(p.draftId, p.richApproval.confirmReply)).state, "applied");
   assert.deepEqual(writes(f.calls)[0], { method: "im.message.delete", params: { MESSAGE_ID: 66 } });
 });
 
@@ -879,12 +876,12 @@ test("confirmed reassignment attempts the portal once and reports its actual ref
   f.task.action.edit = false;
   f.intercept(method => method === "tasks.task.update" ? Response.json({ error: "ACCESS_DENIED", error_description: "private text" }) : undefined);
   const p = await f.writer.prepare({ action: "reassign", taskId: 20, responsibleId: 8 });
-  const r = await f.writer.apply(p.draftId);
+  const r = await f.writer.apply(p.draftId, p.richApproval.confirmReply);
   assert.equal(r.state, "failed");
   assert.equal(r.error, "ACCESS_DENIED");
   assert.doesNotMatch(JSON.stringify(r), /private text/u);
   assert.equal(writes(f.calls).length, 1);
-  await f.writer.apply(p.draftId);
+  await f.writer.apply(p.draftId, p.richApproval.confirmReply);
   assert.equal(writes(f.calls).length, 1);
 });
 
@@ -902,7 +899,7 @@ test("an incomplete chat scan cannot prove file removal", async (t) => {
     return Response.json({ result: { messages: Array.from({ length: 50 }, (_, i) => ({ id: before - i - 1, author_id: 123, text: "Другое сообщение" })), files: [] } });
   });
   const p = await f.writer.prepare({ action: "delete_file", taskId: 20, fileId: 55, messageId: 66 });
-  const r = await f.writer.apply(p.draftId);
+  const r = await f.writer.apply(p.draftId, p.richApproval.confirmReply);
   assert.equal(r.error, "WRITE_RESULT_UNKNOWN");
   assert.notEqual(r.state, "applied");
   assert.equal(writes(f.calls).length, 1);
@@ -913,12 +910,12 @@ test("compact approval uses account email and readable dates without changing th
   const f = await fixture(t);
   f.intercept((method, params) => method === "scope" ? Response.json({result: ["task", "user_basic"]}) : method === "user.get" ? Response.json({result: [{ID: params.ID, NAME: "Иван", LAST_NAME: "Тестов", ACTIVE: true, EMAIL: "ivan@example.invalid"}]}) : undefined);
   const preview = await f.writer.prepare({action: "batch", actions: [{action: "update", taskId: 20, deadline: "2026-10-06T14:35:00+03:00", addAuditors: [8]}, {action: "comment", taskId: 20, message: "Готово"}]});
-  const prompt = preview.approvalPrompt.prompt;
+  const prompt = preview.previewText;
   assert.match(prompt, /Иван Тестов \(ivan@example.invalid\)/u);
   assert.doesNotMatch(prompt, /ID 7|ID 8|T14:35|\n\nОтветственный/u);
   assert.match(prompt, /Новый срок: 06\.10\.2026, 14:35 \(UTC\+03:00\)/u);
   assert.equal(prompt.match(/Задача №20/gu)?.length, 1);
-  await f.writer.apply(preview.draftId);
+  await f.writer.apply(preview.draftId, preview.richApproval.confirmReply);
   assert.equal((writes(f.calls)[0]!.params.fields as Record<string, unknown>).DEADLINE, "2026-10-06T14:35:00+03:00");
 });
 
@@ -926,21 +923,21 @@ test("checklist approval shows original item titles, including renames, and reso
   const f = await fixture(t);
   f.intercept(method => method === "task.checklistitem.getlist" ? Response.json({result: [{ID: 10, TITLE: "Проверка", PARENT_ID: 0}, {ID: 101, TITLE: "Проверить макет", PARENT_ID: 10}, {ID: 102, TITLE: "Отправить", PARENT_ID: 10}, {ID: 103, TITLE: "Отправить", PARENT_ID: 10}]}) : undefined);
   const p = await f.writer.prepare({action: "update", taskId: 20, checklistUpdates: [{id: 101, completed: true, title: "Макет проверен"}, {id: 102, completed: false}]});
-  assert.match(p.approvalPrompt.prompt, /☑ Проверить макет: переименовать в «Макет проверен», выполнен/u);
-  assert.doesNotMatch(p.approvalPrompt.prompt, /№101/u);
-  assert.match(p.approvalPrompt.prompt, /☐ Отправить \(пункт №102\): не выполнен/u);
+  assert.match(p.previewText, /☑ Проверить макет: переименовать в «Макет проверен», выполнен/u);
+  assert.doesNotMatch(p.previewText, /№101/u);
+  assert.match(p.previewText, /☐ Отправить \(пункт №102\): не выполнен/u);
 });
 
 test("named checklist creates an explicit root and binds every child to its returned ID; replay never creates another root", async t => {
   const f = await fixture(t);
   const p = await f.writer.prepare({...create, checklistTitle: "Проверка отчёта", checklist: ["Собрать", "Отправить"]});
-  const r = await f.writer.apply(p.draftId);
+  const r = await f.writer.apply(p.draftId, p.richApproval.confirmReply);
   assert.equal(r.state, "applied");
   const calls = writes(f.calls).filter(c => c.method === "task.checklistitem.add");
   assert.deepEqual(calls[0]!.params, {TASKID: 21, FIELDS: {TITLE: "Проверка отчёта", PARENT_ID: 0, SORT_INDEX: 0}});
   for (const child of calls.slice(1)) assert.equal((child.params.FIELDS as Record<string, unknown>).PARENT_ID, 88);
   assert.equal(r.completedChecklistItems, 2);
-  await f.writer.apply(p.draftId);
+  await f.writer.apply(p.draftId, p.richApproval.confirmReply);
   assert.equal(writes(f.calls).length, 4);
 });
 
@@ -949,27 +946,27 @@ test("append keeps an existing named checklist and requires an explicit selectio
   let rows = [{ID: 50, TITLE: "Приёмка", PARENT_ID: 0}];
   f.intercept(method => method === "task.checklistitem.getlist" ? Response.json({result: rows}) : undefined);
   const p = await f.writer.prepare({action: "update", taskId: 20, checklist: ["Проверить"]});
-  assert.match(p.approvalPrompt.prompt, /Добавить в чек-лист «Приёмка»/u);
-  await f.writer.apply(p.draftId);
+  assert.match(p.previewText, /Добавить в чек-лист «Приёмка»/u);
+  await f.writer.apply(p.draftId, p.richApproval.confirmReply);
   assert.equal(writes(f.calls).length, 1);
   assert.equal((writes(f.calls)[0]!.params.FIELDS as Record<string, unknown>).PARENT_ID, 50);
   rows = [...rows, {ID: 60, TITLE: "Доставка", PARENT_ID: 0}];
   await assert.rejects(f.writer.prepare({action: "update", taskId: 20, checklist: ["Проверить"]}), /CHECKLIST_SELECTION_REQUIRED/u);
   await assert.rejects(f.writer.prepare({action: "update", taskId: 20, checklistId: 99, checklist: ["Проверить"]}), /CHECKLIST_ITEM_NOT_FOUND/u);
   const selected = await f.writer.prepare({action: "update", taskId: 20, checklistId: 60, checklist: ["Проверить"]});
-  assert.match(selected.approvalPrompt.prompt, /«Доставка»/u);
+  assert.match(selected.previewText, /«Доставка»/u);
 });
 
 test("unknown checklist root creation stops before children and retains the task without replay", async t => {
   const f = await fixture(t);
   f.intercept(method => method === "task.checklistitem.add" ? Response.json({result: true}) : undefined);
   const p = await f.writer.prepare({...create, checklist: ["Проверить"]});
-  const r = await f.writer.apply(p.draftId);
+  const r = await f.writer.apply(p.draftId, p.richApproval.confirmReply);
   assert.equal(r.state, "partial");
   assert.equal(r.error, "WRITE_RESULT_UNKNOWN");
   assert.equal(r.taskId, 21);
   assert.equal(r.completedChecklistItems, 0);
-  await f.writer.apply(p.draftId);
+  await f.writer.apply(p.draftId, p.richApproval.confirmReply);
   assert.equal(writes(f.calls).length, 2);
 });
 
@@ -977,7 +974,7 @@ test("unknown checklist root creation stops before children and retains the task
 test("email fallback never requests unavailable fields or guesses an address", async t => {
   const f = await fixture(t);
   const p = await f.writer.prepare(create);
-  assert.match(p.approvalPrompt.prompt, /Иван Тестов \(ID 7; почта недоступна\)/u);
+  assert.match(p.previewText, /Иван Тестов \(ID 7; почта недоступна\)/u);
   for (const call of f.calls.filter(c => c.method === "user.get")) assert.equal((call.params.select as string[]).includes("EMAIL"), false);
 });
 
@@ -985,7 +982,7 @@ test("readable deadlines preserve negative offsets, UTC and nonzero seconds", as
   const f = await fixture(t);
   for (const [iso, display] of [["2026-10-10T18:00:23-04:30", "10.10.2026, 18:00:23 (UTC-04:30)"], ["2026-10-10T18:00:00Z", "10.10.2026, 18:00 (UTC+00:00)"]] as const) {
     const p = await f.writer.prepare({...create, deadline: iso});
-    assert.ok(p.approvalPrompt.prompt.includes(display!));
+    assert.ok(p.previewText.includes(display!));
   }
 });
 
@@ -993,10 +990,10 @@ test("a created root is persisted when a child fails; replay preserves the exact
   const f = await fixture(t);
   f.intercept((method, params) => method === "task.checklistitem.add" && (params.FIELDS as Record<string, unknown>).PARENT_ID !== 0 ? Response.json({error: "ACCESS_DENIED"}) : undefined);
   const p = await f.writer.prepare({...create, checklist: ["Проверить"]});
-  const r = await f.writer.apply(p.draftId);
+  const r = await f.writer.apply(p.draftId, p.richApproval.confirmReply);
   assert.equal(r.state, "partial");
   assert.equal((r.operations as Record<string, unknown>[])[0]?.checklistId, 88);
-  assert.deepEqual(await f.writer.apply(p.draftId), r);
+  assert.deepEqual(await f.writer.apply(p.draftId, p.richApproval.confirmReply), r);
   assert.equal(writes(f.calls).length, 3);
 });
 
@@ -1008,7 +1005,7 @@ test("a preview made before explicit checklist roots must be prepared again afte
   const old = JSON.parse(await readFile(path, "utf8"));
   old.schema = 2;
   await writeFile(path, JSON.stringify(old));
-  await assert.rejects(f.writer.apply(p.draftId), /DRAFT_SUPERSEDED/u);
+  await assert.rejects(f.writer.apply(p.draftId, p.richApproval.confirmReply), /DRAFT_SUPERSEDED/u);
   assert.equal(writes(f.calls).length, 0);
 });
 
@@ -1089,7 +1086,7 @@ test("responsible preview includes position and named departments, with per-prev
     : method === "user.get" ? Response.json({result: [{ID: params.ID, NAME: "Иван", LAST_NAME: "Тестов", ACTIVE: true, EMAIL: "ivan@example.invalid", WORK_POSITION: "Менеджер", UF_DEPARTMENT: [4, "4", 5]}]})
     : method === "department.get" ? Response.json({result: [{ID: params.ID, NAME: Number(params.ID) === 4 ? "Маркетинг" : "Продажи"}]}) : undefined);
   const p = await f.writer.prepare({action: "batch", actions: [{action: "complete", taskId: 20}, {...create}]}, "rich");
-  assert.match(p.approvalPrompt.prompt, /Иван Тестов \(ivan@example.invalid\)\nДолжность — Менеджер; подразделение — Маркетинг, Продажи/u);
+  assert.match(p.previewText, /Иван Тестов \(ivan@example.invalid\)\nДолжность — Менеджер; подразделение — Маркетинг, Продажи/u);
   assert.equal(f.calls.filter(c => c.method === "department.get").length, 2);
   assert.equal(writes(f.calls).length, 0);
 });
@@ -1097,13 +1094,13 @@ test("responsible preview includes position and named departments, with per-prev
 test("missing or denied optional profile details never prevent preparation", async t => {
   const f = await fixture(t);
   const basic = await f.writer.prepare(create, "rich");
-  assert.match(basic.approvalPrompt.prompt, /Должность — не указана; подразделение — недоступно/u);
+  assert.match(basic.previewText, /Должность — не указана; подразделение — недоступно/u);
   assert.equal(f.calls.filter(c => c.method === "department.get").length, 0);
   f.intercept(method => method === "scope" ? Response.json({result: ["task", "user_brief", "department"]})
     : method === "department.get" ? Response.json({error: "ACCESS_DENIED", error_description: "private upstream detail"}) : undefined);
   const denied = await f.writer.prepare(create, "rich");
-  assert.match(denied.approvalPrompt.prompt, /подразделение — недоступно/u);
-  assert.doesNotMatch(denied.approvalPrompt.prompt, /private upstream/u);
+  assert.match(denied.previewText, /подразделение — недоступно/u);
+  assert.doesNotMatch(denied.previewText, /private upstream/u);
   assert.equal(writes(f.calls).length, 0);
 });
 
@@ -1149,14 +1146,14 @@ test("minimal and names-only previews never request or expose excluded employee 
   const settings = new SettingsStore(f.root, "synthetic", { ...RESTRICTED_POLICY, mode: "confirmed_write" });
   const writer = new TaskWriter(f.client, f.root, f.root, Date.now, settings);
   const first = await writer.prepare(create, "rich");
-  assert.match(first.approvalPrompt.prompt, /Ответственный: ID 7/u);
+  assert.match(first.previewText, /Ответственный: ID 7/u);
   for (const marker of ["PRIVATE_NAME", "PRIVATE_LAST", "private@example.test", "PRIVATE_POSITION"]) assert.ok(!JSON.stringify(first).includes(marker));
   assert.deepEqual(f.calls.find(c => c.method === "user.get")!.params.select, ["ID", "ACTIVE"]);
   assert.equal(f.calls.some(c => c.method === "department.get"), false);
   await withPolicyLock(f.root, () => settings.commit(0, { ...RESTRICTED_POLICY, mode: "confirmed_write", people: "names" }));
   f.calls.length = 0;
   const names = await writer.prepare(create, "rich");
-  assert.ok(names.approvalPrompt.prompt.includes("PRIVATE_NAME"));
+  assert.ok(names.previewText.includes("PRIVATE_NAME"));
   assert.ok(!JSON.stringify(names).includes("private@example.test"));
   assert.ok(!JSON.stringify(names).includes("PRIVATE_POSITION"));
   const select = f.calls.find(c => c.method === "user.get")!.params.select as string[];
@@ -1179,8 +1176,35 @@ test("settings commit during an in-flight batch fails busy; all steps finish und
     }
     return undefined;
   });
-  await writer.apply(p.draftId);
+  await writer.apply(p.draftId, p.richApproval.confirmReply);
   assert.equal(attempted, true);
   assert.equal(writes(f.calls).length, 2);
   assert.equal((await settings.read()).policy.mode, "confirmed_write");
+});
+
+test("native prepare and existing native pending drafts cannot authorize writes", async t => {
+  const f = await fixture(t);
+  await assert.rejects(f.writer.prepare(create, "native"), /NATIVE_CONFIRMATION_UNAVAILABLE/u);
+  const draft = await f.writer.prepare(create, "rich");
+  const path = join(f.root, "task-writes", "active.json");
+  const old = JSON.parse(await readFile(path, "utf8"));
+  await writeFile(path, JSON.stringify({ ...old, presentation: "native" }));
+  await assert.rejects(f.writer.apply(draft.draftId, draft.richApproval.confirmReply), /NATIVE_CONFIRMATION_UNAVAILABLE/u);
+  assert.equal(writes(f.calls).length, 0);
+});
+
+test("rejects hard-linked vault files at preview and apply", async t => {
+  const f = await fixture(t);
+  const outside = await mkdtemp(join(tmpdir(), "bitrix-outside-"));
+  t.after(() => rm(outside, { recursive: true, force: true }));
+  await writeFile(join(outside, "private.txt"), "synthetic");
+  await link(join(outside, "private.txt"), join(f.root, "linked.txt"));
+  const request = { ...create, uploads: [{ path: "linked.txt" }] };
+  await assert.rejects(f.writer.prepare(request), /INVALID_UPLOAD_PATH/u);
+  await rm(join(f.root, "linked.txt"));
+  await writeFile(join(f.root, "linked.txt"), "synthetic");
+  const draft = await f.writer.prepare(request);
+  await link(join(f.root, "linked.txt"), join(outside, "second-link.txt"));
+  await assert.rejects(f.writer.apply(draft.draftId, draft.richApproval.confirmReply), /INVALID_UPLOAD_PATH/u);
+  assert.equal(writes(f.calls).length, 0);
 });

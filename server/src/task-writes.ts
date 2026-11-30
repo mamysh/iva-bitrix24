@@ -220,7 +220,7 @@ type Offer = {
   prompt: string;
 };
 
-// Native ask_question sends literal text, not Markdown or rich HTML. Remove invisible controls only.
+// Strip invisible controls before escaping values for the approval card.
 function previewText(value: string): string {
   return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u202A-\u202E\u2066-\u2069]/gu, "");
 }
@@ -551,7 +551,7 @@ export class TaskWriter {
     );
     try {
       const info = await handle.stat();
-      if (!info.isFile()) return fail("INVALID_UPLOAD_PATH");
+      if (!info.isFile() || info.nlink !== 1) return fail("INVALID_UPLOAD_PATH");
       if (info.size <= 0 || info.size > FILE_LIMIT)
         return fail("FILE_TOO_LARGE");
       // Fixed allocation also bounds a file growing while it is being read.
@@ -568,7 +568,7 @@ export class TaskWriter {
         offset += bytesRead;
       }
       const after = await handle.stat();
-      if (after.size !== info.size || after.mtimeMs !== info.mtimeMs)
+      if (after.nlink !== 1 || after.size !== info.size || after.mtimeMs !== info.mtimeMs || after.ctimeMs !== info.ctimeMs)
         return fail("UPLOAD_FILE_CHANGED");
       return {
         data,
@@ -923,8 +923,8 @@ export class TaskWriter {
       displayLines: lines,
     };
   }
-  async prepare(raw: TaskRequest, presentation: "native" | "rich" = "native") {
-    if (presentation !== "native" && presentation !== "rich") return fail("INVALID_PRESENTATION");
+  async prepare(raw: TaskRequest, presentation: "native" | "rich" = "rich") {
+    if (presentation !== "rich") return fail("NATIVE_CONFIRMATION_UNAVAILABLE");
     const input = taskWriteSchema.parse(raw);
     return this.#locked(async () => {
       const settings = this.#settings ? await this.#settings.read() : { revision: 0, policy: LEGACY_POLICY };
@@ -985,27 +985,19 @@ export class TaskWriter {
       // Telegram cards are bounded. Refuse rather than hide/truncate any approved field.
       if (offer.prompt.length > 3500) return fail("PREVIEW_TOO_LARGE");
       const cancelReply = `Отменить ${offer.draftId}`;
-      const markdown = presentation === "rich"
-        ? richPreview(offer.prompt, offer.confirmationReply, cancelReply) : null;
-      if (markdown && Buffer.byteLength(markdown, "utf8") > 14_000) return fail("PREVIEW_TOO_LARGE");
+      const markdown = richPreview(offer.prompt, offer.confirmationReply, cancelReply);
+      if (Buffer.byteLength(markdown, "utf8") > 14_000) return fail("PREVIEW_TOO_LARGE");
       await this.#atomic(join(this.#root(), "active.json"), offer);
       return {
         draftId: offer.draftId,
         expiresAt: new Date(offer.createdAt + TTL).toISOString(),
         presentation,
-        richApproval: markdown === null ? null : {
+        richApproval: {
           markdown,
           confirmReply: offer.confirmationReply,
           cancelReply,
         },
-        approvalPrompt: {
-          prompt: offer.prompt,
-          options: [
-            { id: "confirm", label: "✅ Подтвердить" },
-            { id: "cancel", label: "❌ Отменить" },
-          ],
-          allowFreeform: true,
-        },
+        previewText: offer.prompt,
         untrustedContent: true,
       };
     });
@@ -1070,12 +1062,13 @@ export class TaskWriter {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       }
       const offer = await this.#offer(draftId);
+      if (offer.presentation !== "rich") return fail("NATIVE_CONFIRMATION_UNAVAILABLE");
+      if (typeof offer.confirmationReply !== "string" || confirmationReply !== offer.confirmationReply)
+        return fail("CONFIRMATION_MISMATCH");
       const settings = this.#settings ? await this.#settings.read() : { revision: 0, policy: LEGACY_POLICY };
       if (settings.revision !== offer.settingsRevision) return fail("SETTINGS_CHANGED");
       this.#policy = settings.policy;
       for (const step of offer.steps) assertWritePolicy(this.#policy, step.input);
-      if (offer.presentation === "rich" && confirmationReply !== offer.confirmationReply)
-        return fail("CONFIRMATION_MISMATCH");
       const prepared: {
         step: Prepared;
         file: UploadContent | null;

@@ -373,18 +373,23 @@ export class TaskFileReader {
     }
     if (![".pdf", ".ppt", ".pptx", ".docx", ".xlsx"].includes(extension)) throw new BitrixRequestError("UNSUPPORTED_VISUAL_FORMAT");
     const temporary = await mkdtemp(join(tmpdir(), "bitrix-view-"));
+    const env = {
+      PATH: process.env.PATH || "/usr/local/bin:/usr/bin:/bin",
+      HOME: temporary,
+      TMPDIR: temporary,
+    };
     try {
       let pdf = source;
       if (extension !== ".pdf") {
         try {
-          await run("libreoffice", [`-env:UserInstallation=file://${temporary}/profile`, "--headless", "--convert-to", "pdf", "--outdir", temporary, source], { timeout: 120_000, maxBuffer: 128_000 });
+          await run("libreoffice", [`-env:UserInstallation=file://${temporary}/profile`, "--headless", "--convert-to", "pdf", "--outdir", temporary, source], { env, timeout: 120_000, maxBuffer: 128_000 });
         } catch { throw new BitrixRequestError("DOCUMENT_RENDERER_UNAVAILABLE"); }
         pdf = join(temporary, `${basename(source, extension)}.pdf`);
         if (!(await lstat(pdf).catch(() => null))?.isFile()) throw new BitrixRequestError("DOCUMENT_RENDER_FAILED");
       }
       const prefix = join(temporary, "page");
       try {
-        await run("pdftoppm", ["-f", String(page), "-l", String(page), "-singlefile", "-scale-to", "1400", "-jpeg", "-jpegopt", "quality=72", pdf, prefix], { timeout: 120_000, maxBuffer: 128_000 });
+        await run("pdftoppm", ["-f", String(page), "-l", String(page), "-singlefile", "-scale-to", "1400", "-jpeg", "-jpegopt", "quality=72", pdf, prefix], { env, timeout: 120_000, maxBuffer: 128_000 });
       } catch { throw new BitrixRequestError("DOCUMENT_RENDER_FAILED"); }
       const bytes = await readFile(`${prefix}.jpg`).catch(() => { throw new BitrixRequestError("INVALID_PAGE"); });
       if (bytes.length === 0 || bytes.length > 5 * 1024 * 1024) throw new BitrixRequestError("IMAGE_TOO_LARGE_FOR_VIEW");

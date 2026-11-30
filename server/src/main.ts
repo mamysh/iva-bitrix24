@@ -10,10 +10,10 @@ import { ConfigurationError, loadConfig } from "./config.ts";
 import { TaskFileReader } from "./file-capabilities.ts";
 import {
   createMcpServer,
-  registerUpdaterTools,
-  type PluginUpdaterPort,
+  registerVersionTool,
+  type PluginVersionPort,
 } from "./mcp-server.ts";
-import { PluginUpdater } from "./plugin-updater.ts";
+import { PluginVersionCheck } from "./plugin-version.ts";
 import { ReadCapabilityReader } from "./read-capabilities.ts";
 import { resolveAttachmentsRoot } from "./attachments-root.ts";
 import { TaskWriter } from "./task-writes.ts";
@@ -25,11 +25,11 @@ import { TaskReader } from "./tasks.ts";
 
 function unavailableServer(
   error: ConfigurationError,
-  updater: PluginUpdaterPort | null,
+  updater: PluginVersionPort | null,
   settings: SettingsStore,
 ): McpServer {
-  const server = new McpServer({ name: "bitrix24", title: "Bitrix24", version: "1.1.0-rc.1" });
-  registerUpdaterTools(server, updater);
+  const server = new McpServer({ name: "bitrix24", title: "Bitrix24", version: "1.1.0-rc.2" });
+  registerVersionTool(server, updater);
   registerSettingsTool(server, new SettingsMenu(settings, { configured: false }));
   server.registerTool(
     "bitrix24_connection_check",
@@ -54,9 +54,9 @@ export async function serverFromEnvironment(
   env: Readonly<Record<string, string | undefined>> = process.env,
   dependencies: ConstructorParameters<typeof BitrixClient>[1] = {},
 ): Promise<McpServer> {
-  let updater: PluginUpdater | null = null;
+  let updater: PluginVersionCheck | null = null;
   try {
-    updater = new PluginUpdater(env);
+    updater = new PluginVersionCheck(env);
   } catch {
     // Local development and a not-yet-trusted process do not have Iva plugin paths.
   }

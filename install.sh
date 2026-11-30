@@ -2,12 +2,18 @@
 set -Eeuo pipefail
 
 PLUGIN_NAME="bitrix24"
-PLUGIN_SOURCE="${IVA_BITRIX24_SOURCE:-mamysh/iva-bitrix24/plugin@stable}"
+PLUGIN_SHA="${1:-}"
+if [[ $# != 1 || ! "$PLUGIN_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+  printf '%s\n' 'Использование: bash install.sh <полный SHA проверенного коммита Bitrix24>' >&2
+  exit 2
+fi
+PLUGIN_SOURCE="mamysh/iva-bitrix24/plugin@$PLUGIN_SHA"
 TTY_DEVICE=/dev/tty
 ROLLBACK_PENDING=0
 HAD_ENV=0
 ENV_FILE=""
 BACKUP_FILE=""
+SETUP_SNAPSHOT=""
 
 green='\033[0;32m'
 yellow='\033[0;33m'
@@ -33,6 +39,10 @@ rollback_config() {
 on_exit() {
   local status=$?
   rollback_config
+  if [[ -n "$SETUP_SNAPSHOT" ]]; then
+    rm -f -- "$SETUP_SNAPSHOT/setup.mjs"
+    rmdir -- "$SETUP_SNAPSHOT"
+  fi
   exit "$status"
 }
 
@@ -103,79 +113,46 @@ if [[ -z "$IVA_ATTACHMENTS_ROOT" ]]; then
 fi
 [[ "$IVA_ATTACHMENTS_ROOT" == /* && "$IVA_ATTACHMENTS_ROOT" != *$'\n'* ]] || die "Каталог вложений Iva должен быть абсолютным безопасным путём."
 mkdir -p -- "$IVA_ATTACHMENTS_ROOT" || die "Не удалось подготовить каталог вложений Iva."
-offer_document_packages() {
-  local label="$1" answer package
-  shift
-  if ! command -v apt-get >/dev/null 2>&1 || ! command -v apt-cache >/dev/null 2>&1; then
-    warn "Установите $label средствами вашего дистрибутива. Пакеты: $*."
-    return 0
-  fi
-  for package in "$@"; do
-    if ! apt-cache show "$package" >/dev/null 2>&1; then
-      warn "Пакет $package не найден. Попросите администратора проверить репозитории и установить $label."
-      return 0
-    fi
-  done
-  if ! command -v sudo >/dev/null 2>&1; then
-    warn "Попросите администратора установить $label. Пакеты: $*."
-    return 0
-  fi
-  read -r -p "Установить $label? [y/N] " answer <&3 || answer=""
-  case "$answer" in
-    y|Y|yes|YES|Yes|д|Д|да|ДА|Да)
-      if sudo -v <&3 >&3 2>&3 &&
-         sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$@" <&3 >&3 2>&3; then
-        ok "Установка $label завершена."
-      else
-        warn "Не удалось установить $label. Продолжаю настройку плагина."
-      fi
-      ;;
-    *) say "Пропускаю $label. Позже можно снова запустить установщик." ;;
-  esac
-}
-
-if ! command -v pdftotext >/dev/null 2>&1 || ! command -v pdftoppm >/dev/null 2>&1; then
-  warn "Для извлечения текста из PDF нужен pdftotext, для просмотра страниц PDF и Office нужен pdftoppm."
-  offer_document_packages "Poppler" poppler-utils
-fi
-
-if ! command -v libreoffice >/dev/null 2>&1; then
-  warn "LibreOffice нужен для извлечения текста из PPT/PPTX и визуального разбора Office."
-  say "Ива читает текст DOCX и данные XLSX своими штатными средствами."
-  if [[ -r /proc/meminfo ]] && awk '/^MemTotal:/ { exit ($2 < 1536000 ? 0 : 1) }' /proc/meminfo; then
-    warn "На сервере меньше 1,5 ГБ RAM. Крупные презентации могут обрабатываться медленно."
-  fi
-  offer_document_packages "LibreOffice без графического интерфейса" \
-    libreoffice-impress-nogui libreoffice-writer-nogui libreoffice-calc-nogui
-fi
-
 if [[ -e "$IVA_DATA_DIR/custom/plugins/bitrix24-read.env" && ! -e "$ENV_FILE" ]]; then
   die "Обнаружена прежняя установка bitrix24-read. Перенесите её по инструкции docs/SETUP.md."
 fi
 
 say "${bold}Шаг 1 из 4. Установка плагина${reset}"
-if "$NODE_COMMAND" --input-type=module -e '
-  import { readFileSync } from "node:fs";
-  try {
-    const state = JSON.parse(readFileSync(process.argv[1], "utf8"));
-    process.exit(Array.isArray(state.plugins) && state.plugins.some((item) => item?.name === process.argv[2]) ? 0 : 1);
-  } catch { process.exit(1); }
-' "$PLUGINS_STATE" "$PLUGIN_NAME"
-then
-  ok "Плагин уже установлен; существующая версия сохранена."
-else
-  say "Источник: https://github.com/mamysh/iva-bitrix24 (папка plugin/)"
-  say "На вопрос Iva о запуске процессов ответьте «нет»: доверие выдаётся после настройки webhook."
-  "$IVA_COMMAND" plugin add "$PLUGIN_SOURCE" <&3 >&3 2>&3 || die "Iva не смогла установить плагин. Исправьте ошибку выше и повторите команду."
-fi
+installed_ref() {
+  "$NODE_COMMAND" --input-type=module -e '
+    import { readFileSync } from "node:fs";
+    const [stateFile, name, source, sha] = process.argv.slice(1);
+    let state;
+    try { state = JSON.parse(readFileSync(stateFile, "utf8")); }
+    catch (error) {
+      if (error.code === "ENOENT") { console.log("absent"); process.exit(); }
+      throw error;
+    }
+    const entry = state.plugins.find(item => item.name === name);
+    console.log(!entry ? "absent" : entry.source === source && entry.sha === sha && entry.ref === sha ? "exact" : "different");
+  ' "$PLUGINS_STATE" "$PLUGIN_NAME" "$PLUGIN_SOURCE" "$PLUGIN_SHA"
+}
 
+case "$(installed_ref)" in
+  exact) ok "Проверенный SHA уже установлен." ;;
+  absent)
+    say "На вопрос Iva о запуске процессов ответьте «нет»: доверие выдаётся после настройки webhook."
+    "$IVA_COMMAND" plugin add "$PLUGIN_SOURCE" <&3 >&3 2>&3 || die "Iva не смогла установить закреплённый плагин."
+    ;;
+  *) die "Установлен другой источник или SHA. Для смены версии следуйте docs/SETUP.md." ;;
+esac
+[[ "$(installed_ref)" == exact ]] || die "SHA установленного плагина не совпадает с выбранным."
 SETUP_PROGRAM="$PLUGIN_DIR/setup.mjs"
-if [[ ! -f "$SETUP_PROGRAM" ]]; then
-  warn "В установленной версии ещё нет мастера; пробую штатное обновление плагина."
-  "$IVA_COMMAND" plugin update "$PLUGIN_NAME" </dev/null || die "Не удалось обновить плагин. Выполните iva plugin sync и повторите установку."
-fi
-[[ -f "$SETUP_PROGRAM" ]] || die "В установленном плагине нет мастера настройки. Обновите источник и повторите установку."
-
+[[ -f "$SETUP_PROGRAM" && ! -L "$SETUP_PROGRAM" ]] || die "В установленном коммите отсутствует обычный setup.mjs."
+SETUP_SNAPSHOT="$(mktemp -d)" || die "Не удалось создать временный каталог для мастера."
+install -m 600 "$SETUP_PROGRAM" "$SETUP_SNAPSHOT/setup.mjs" || die "Не удалось подготовить копию мастера."
+SETUP_PROGRAM="$SETUP_SNAPSHOT/setup.mjs"
+expected_setup="$(curl --fail --silent --show-error --proto '=https' --max-time 30 \
+  "https://raw.githubusercontent.com/mamysh/iva-bitrix24/$PLUGIN_SHA/plugin/setup.mjs" |
+  "$NODE_COMMAND" -e 'const hash=require("node:crypto").createHash("sha256");process.stdin.pipe(hash).setEncoding("hex").pipe(process.stdout)')" ||
+  die "Не удалось получить контрольную сумму setup.mjs выбранного SHA."
+installed_setup="$("$NODE_COMMAND" -e 'process.stdout.write(require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync(process.argv[1])).digest("hex"))' "$SETUP_PROGRAM")"
+[[ "$expected_setup" =~ ^[a-f0-9]{64}$ && "$installed_setup" == "$expected_setup" ]] || die "Установленный setup.mjs отличается от файла в выбранном коммите."
 say ""
 say "${bold}Шаг 2 из 4. Подготовка Bitrix24${reset}"
 say "1. В Bitrix24 создайте отдельного пользователя интеграции или выберите пользователя с минимальными правами."

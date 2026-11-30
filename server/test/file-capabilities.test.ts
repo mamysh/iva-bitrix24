@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BitrixClient, BitrixRequestError } from "../src/bitrix-client.ts";
@@ -160,4 +160,40 @@ test("searches employees in the owner's department and its child departments", a
   const result = await reader.search({ query: "report", scope: "department", phase: "open" });
   assert.equal(result.nextCursor, null);
   assert.deepEqual(requests.filter(({ method }) => method === "tasks.task.list").map(({ params }) => (params.filter as Record<string, unknown>).RESPONSIBLE_ID), [2, 3]);
+});
+
+test("local document renderers receive only their required environment", async t => {
+  const root = await mkdtemp(join(tmpdir(), "bitrix-render-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const bin = join(root, "bin");
+  const staged = join(root, "bitrix24-read");
+  await mkdir(bin);
+  await mkdir(staged);
+  const artifact = "00000000-0000-4000-8000-000000000001";
+  await writeFile(join(staged, `${artifact}-test.docx`), "synthetic");
+
+  const assertEnvironment = `#!/bin/sh
+set -eu
+[ -z "\${BITRIX24_WEBHOOK_BASE_URL+x}" ] || exit 1
+[ -z "\${BITRIX_RENDER_UNRELATED+x}" ] || exit 1
+[ "$HOME" = "$TMPDIR" ] || exit 1
+`;
+  await writeFile(join(bin, "libreoffice"),
+    assertEnvironment + 'for last do :; done\n[ -f "$last" ]\nprintf pdf > "$TMPDIR/00000000-0000-4000-8000-000000000001-test.pdf"\n', { mode: 0o700 });
+  await writeFile(join(bin, "pdftoppm"),
+    assertEnvironment + 'for prefix do :; done\nprintf rendered > "$prefix.jpg"\n', { mode: 0o700 });
+  const original = { PATH: process.env.PATH, BITRIX24_WEBHOOK_BASE_URL: process.env.BITRIX24_WEBHOOK_BASE_URL, BITRIX_RENDER_UNRELATED: process.env.BITRIX_RENDER_UNRELATED };
+  t.after(() => {
+    for (const [key, value] of Object.entries(original)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  process.env.PATH = bin;
+  process.env.BITRIX24_WEBHOOK_BASE_URL = "synthetic-webhook";
+  process.env.BITRIX_RENDER_UNRELATED = "synthetic-other-secret";
+
+  const reader = makeReader(root, () => assert.fail("rendering must stay local"));
+  const rendered = await reader.viewPage(artifact, 1);
+  assert.equal(Buffer.from(rendered.data, "base64").toString("utf8"), "rendered");
 });

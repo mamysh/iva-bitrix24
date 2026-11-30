@@ -35,12 +35,17 @@ function reader(): BitrixReaderPort {
 
 async function connectedClient(taskReader: BitrixReaderPort = reader()) {
   const server = createMcpServer(taskReader, {
-    check: async (input) => ({ state: "current", input }),
-    apply: async (input) => ({ state: "started", input }),
-    status: async () => ({ state: "never_run" }),
+    check: async () => ({ state: "pinned" }),
   }, files(), {
     stages: async (projectId) => ({ projectId, stages: [{ id: 32, title: "Проверка", sort: 100 }], untrustedContent: true }),
-    prepare: async (_input, presentation = "native") => ({ draftId: "00000000-0000-4000-8000-000000000001", expiresAt: "2026-10-03T12:30:00Z", presentation, richApproval: presentation === "rich" ? { markdown: "**Превью**", confirmReply: "Подтвердить тест", cancelReply: "Отменить тест" } : null, approvalPrompt: { prompt: "Превью", options: [{ id: "confirm", label: "Подтвердить" }, { id: "cancel", label: "Отменить" }], allowFreeform: true }, untrustedContent: true }),
+    prepare: async () => ({
+      draftId: "00000000-0000-4000-8000-000000000001",
+      expiresAt: "2026-10-03T12:30:00Z",
+      presentation: "rich",
+      richApproval: { markdown: "**Превью**", confirmReply: "Подтвердить тест", cancelReply: "Отменить тест" },
+      previewText: "Превью",
+      untrustedContent: true,
+    }),
     apply: async (draftId, confirmationReply) => ({ state: "applied", draftId, confirmationReply }),
     cancel: async (draftId) => ({ state: "cancelled", draftId }),
     status: async (draftId) => ({ state: "unknown", draftId }),
@@ -87,18 +92,16 @@ test("publishes bounded task, document and update tools", async (t) => {
       "bitrix24_task_history",
       "bitrix24_task_relations",
       "bitrix24_view_task_document_page",
-      "iva_bitrix24_update_apply",
       "iva_bitrix24_update_check",
-      "iva_bitrix24_update_status",
     ],
   );
-  const apply = tools.find(({ name }) => name === "iva_bitrix24_update_apply");
+  const apply = tools.find(({ name }) => name === "bitrix24_apply_task_action");
   const comments = tools.find(({ name }) => name === "bitrix24_task_comments");
   assert.match(comments?.description ?? "", /system change events/u);
   assert.match(comments?.description ?? "", /Use it proactively for analytics/u);
   assert.equal(apply?.annotations?.readOnlyHint, false);
   assert.equal(apply?.annotations?.destructiveHint, true);
-  for (const tool of tools.filter(({ name }) => !["bitrix24_apply_task_action", "bitrix24_prepare_task_action", "bitrix24_cancel_task_action", "iva_bitrix24_update_apply", "bitrix24_download_task_document", "bitrix24_release_task_document"].includes(name))) {
+  for (const tool of tools.filter(({ name }) => !["bitrix24_apply_task_action", "bitrix24_prepare_task_action", "bitrix24_cancel_task_action", "bitrix24_download_task_document", "bitrix24_release_task_document"].includes(name))) {
     assert.equal(tool.annotations?.readOnlyHint, true);
     assert.equal(tool.annotations?.destructiveHint, false);
   }
@@ -130,15 +133,6 @@ test("validates task identifiers and list limits at the MCP boundary", async (t)
     arguments: { limit: 51 },
   });
   assert.equal(invalidLimit.isError, true);
-
-  const obsoleteTextConfirmation = await client.callTool({
-    name: "iva_bitrix24_update_apply",
-    arguments: {
-      candidateSha: "a".repeat(40),
-      confirmation: "ОБНОВИТЬ aaaaaaaaaaaa",
-    },
-  });
-  assert.equal(obsoleteTextConfirmation.isError, true);
 
   const invalidLegacyStatus = await client.callTool({
     name: "bitrix24_list_tasks",
@@ -335,7 +329,8 @@ test("task writes expose preview buttons and reject incomplete or modified execu
   assert.equal(missing.isError, true);
   const result = await client.callTool({ name: "bitrix24_prepare_task_action", arguments: { action: "create", title: "Title", description: "Description", responsibleId: 1, deadline: "2026-10-10T18:00:00+03:00" } });
   const payload = JSON.parse((result.content as Array<{ text: string }>)[0]!.text);
-  assert.deepEqual(payload.approvalPrompt.options.map((o: { id: string }) => o.id), ["confirm", "cancel"]);
+  assert.equal(payload.approvalPrompt, undefined);
+  assert.equal(payload.richApproval.confirmReply, "Подтвердить тест");
   const altered = await client.callTool({ name: "bitrix24_apply_task_action", arguments: { draftId: payload.draftId, responsibleId: 999 } });
   assert.equal(altered.isError, true);
   const tools = (await client.listTools()).tools;
@@ -418,20 +413,17 @@ test("MCP forwards rich presentation and the actual confirmation reply separatel
 });
 
 
-test("MCP forwards rich update presentation and exact reply without widening apply inputs", async t => {
+test("MCP exposes only a read-only update check and requires a task confirmation reply", async t => {
   const { client, server } = await connectedClient();
   t.after(async () => { await client.close(); await server.close(); });
   const tools = (await client.listTools()).tools;
-  assert.ok(tools.find(tool => tool.name === "iva_bitrix24_update_check")!.inputSchema.properties?.presentation);
-  assert.ok(tools.find(tool => tool.name === "iva_bitrix24_update_apply")!.inputSchema.properties?.confirmationReply);
-  const check = await client.callTool({ name: "iva_bitrix24_update_check", arguments: { presentation: "rich" } });
+  assert.deepEqual(tools.filter(tool => tool.name.startsWith("iva_bitrix24_update")).map(tool => tool.name),
+    ["iva_bitrix24_update_check"]);
+  const check = await client.callTool({ name: "iva_bitrix24_update_check", arguments: {} });
   assert.equal(check.isError, undefined);
-  assert.deepEqual(JSON.parse((check.content as { text: string }[])[0]!.text).input, { presentation: "rich" });
-  const input = { candidateSha: "a".repeat(40), approvalToken: "A".repeat(24), confirmationReply: "b24u:update:" + "b".repeat(24) };
-  const apply = await client.callTool({ name: "iva_bitrix24_update_apply", arguments: input });
-  assert.equal(apply.isError, undefined);
-  assert.deepEqual(JSON.parse((apply.content as { text: string }[])[0]!.text).input, input);
-  for (const invalid of [{ ...input, command: "unsafe" }, { ...input, confirmationReply: "yes" }]) {
-    assert.equal((await client.callTool({ name: "iva_bitrix24_update_apply", arguments: invalid })).isError, true);
-  }
+  assert.equal(JSON.parse((check.content as { text: string }[])[0]!.text).state, "pinned");
+  const missingReply = await client.callTool({
+    name: "bitrix24_apply_task_action", arguments: { draftId: "00000000-0000-4000-8000-000000000001" },
+  });
+  assert.equal(missingReply.isError, true);
 });

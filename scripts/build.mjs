@@ -5,7 +5,6 @@ const entries = [
   { input: "server/src/panels-main.ts", output: "plugin/sh.iva/services/panels/server.mjs" },
   { input: "server/src/main.ts", output: "plugin/server.mjs" },
   { input: "server/src/installer-main.ts", output: "plugin/setup.mjs" },
-  { input: "server/src/updater-worker.ts", output: "plugin/update-worker.mjs" },
 ];
 
 await mkdir("plugin", { recursive: true });

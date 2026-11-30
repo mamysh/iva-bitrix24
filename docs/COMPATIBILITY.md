@@ -39,6 +39,13 @@ New Iva or Bitrix24 releases are not considered supported merely because the plu
 Before updating this matrix, run the full project check and the relevant clean-install,
 upgrade, rollback and live read smoke tests.
 
+## Кандидат 1.1.0 для Marketplace
+
+Ива 0.5.15 поддерживает установку из каталога по SHA и запуск локальных MCP и службы.
+Настройка выполняется из поставленного `setup.mjs`, обновление плагина — из терминала
+по выбранному SHA. Для записи задач нужны rich-кнопки в личном Telegram-poll.
+Результаты и команды для 1.0.0 и более ранних версий относятся к тем выпускам.
+
 ## Форматирование и превью
 
 Предварительная версия 0.7.0-rc.2 направляет отчёты через встроенный навык Iva rich-replies.

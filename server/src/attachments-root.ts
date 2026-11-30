@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { parseEnv } from "node:util";
-import { verifiedIvaPath } from "./plugin-updater.ts";
+import { verifiedIvaPath } from "./iva-installation.ts";
 
 // Old installs may have only the webhook in their env. Recover the vault from the
 // verified CLI installation, never from a task path or from the MCP process cwd.

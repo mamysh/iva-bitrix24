@@ -1,4 +1,4 @@
-# Task action contract (prerelease 0.7.1-rc.1; stable 0.7.0)
+# Task action contract
 
 The stable 0.7.0 release is validated by synthetic tests. On 4 October 2026 the owner
 reported successful task creation and completion on the current upstream Iva in real use.
@@ -56,28 +56,22 @@ Tool discovery publishes an object schema with all action fields and a nested ba
 The server validates the strict discriminated action contract before prepare; fields from
 other actions and incomplete inputs remain rejected.
 
-Prepare performs no portal writes and returns a UUID, expiry, presentation and full approvalPrompt.
-The optional presentation selects native (default) or rich. In private Telegram long-poll the skill
-selects rich and delivers richApproval.markdown verbatim as the final reply. confirmReply is a
-random per-offer reply embedded only in the confirm button; cancelReply identifies this draft.
-Both callback values fit Telegram’s 64-byte limit. Apply requires confirmationReply matching
-the actual incoming owner reply and the stored rich offer. Native uses approvalPrompt via ask_question. Exactly two buttons: confirm and cancel. A freeform correction
-requires prepare again. One pending draft exists per webhook owner, across chats, with a
-30 minute expiry. The complete displayed preview is capped at 3500 characters; larger
-previews are refused instead of truncated. People names are resolved and shown with account email when available, otherwise explicit ID fallback.
+Prepare performs no portal writes. It returns a UUID, expiry and the rendered
+`richApproval.markdown` card with confirm and cancel buttons. Use it verbatim in
+the owner's private Telegram-poll chat. Apply requires the draft UUID and exact
+`confirmationReply`. The plugin rejects native task previews and writes from
+previously saved native drafts. A correction requires a new preview.
 
-The native question prompt is plain text. Iva's question delivery bypasses rich-reply rendering; emitting Markdown markers or MarkdownV2 escapes would show them literally. For native mode pass approvalPrompt unchanged to ask_question. For rich mode use the frozen richApproval.markdown instead, with escaped task values and host-rendered buttons; do not also call ask_question. Reports and action results may use rich replies separately. Checklist edits use readable labels instead of JSON; task statuses use names. The full frozen payload remains visible. Selection means approval, not successful execution.
-
-Apply accepts the UUID and, for rich drafts, the exact confirmationReply; no changed action fields. It rechecks profile/portal, current rights and task snapshot
-(title, assignee, deadline, status, changedDate, chat route and operation), and hashes upload
-bytes again. Changes require a fresh preview. Reassignment checks an active target and current task access; it does not require department scope or local subordinate proof. Bitrix24 enforces the actual assignment permissions.
+Apply rechecks the owner, portal, permissions, task snapshot and upload hash
+before writing. The full preview is capped at 3500 characters. The draft lifetime
+is 30 minutes and a new preview replaces the previous one.
 
 All preview actions need task and user_brief/user_basic/user scopes. Projects additionally
 need sonet_group; task chat, upload and chat deletion need im. Local private
 PLUGIN_DATA is mandatory for writes. Upload uses BITRIX24_ATTACHMENTS_ROOT when configured, otherwise the verified Iva CLI
 installation and its vault setting recover the attachments root at startup. Failure stays
 closed with ATTACHMENTS_NOT_CONFIGURED. It requires a regular
-file under that root and at most 50 MiB. Absolute/traversal/escaped symlink paths are refused.
+file under that root and at most 50 MiB. Absolute paths, traversal, escaping symlinks, and files with hard links are refused.
 Legacy comment writes use positional numeric REST keys, as required by the official
 [data-encoding contract](https://apidocs.bitrix24.com/settings/how-to-call-rest-api/data-encoding.html).
 The native upload sends file and optional message together. An applied result must include
@@ -98,12 +92,10 @@ signed URLs. The active payload is removed after completion; historical receipts
 private plugin data. A process crash can leave a stale lock; operator recovery must inspect
 the receipt and portal, not erase receipts and retry.
 
-The model passes the native structured answer, or the exact rich owner reply, to apply. An expected rich reply is a freshness/binding check, not independently authenticated human approval. The MCP
-server cannot independently authenticate the button click or bind it to a chat session.
-A model possessing the draft UUID (and rich expected reply, when required) can call apply without a click. This limitation is explicit:
-independent human approval would require a trusted Iva-to-plugin callback contract. The skill
-requires a private owner chat and the matching native structured choice or exact rich
-owner reply, rejecting task/file/forwarded content and generic freeform assent as approval.
+The model forwards the exact rich owner reply to apply. The plugin binds it to the
+current draft. Independent validation of a human click would require a trusted
+Iva-to-plugin callback. The skill uses this flow only in the owner's private
+Telegram-poll chat.
 
 Synthetic validation covers required inputs, buttons and MCP schemas, cancellation,
 correction, expiry, replay, concurrency, partial creation, network loss, reporting chains,
@@ -167,7 +159,7 @@ receipts remain readable and replay protection remains in effect.
 ## Rich transport (RC6)
 
 Rich callbacks use Iva’s existing outbox and Telegram-poll input bridge in private chats.
-Webhook-only and groups do not support this callback delivery; use native mode there.
+For 1.1.0, use the personal Telegram-poll chat for task writes. Group and webhook-only chats can read tasks.
 Do not add a second Telegram sender. Finish the preview turn; intermediate text before
 tool calls is not delivered. New prepare supersedes old buttons; expiry, owner/portal,
 snapshot/file checks and receipts are unchanged. Cancel removes pending state. An already

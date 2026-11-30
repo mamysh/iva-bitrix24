@@ -9,7 +9,7 @@
         "path": "plugin",
         "ref": "stable"
       },
-      "description": "Work with Bitrix24 tasks and documents in Iva. Preview and approve task and employee changes in chat. Check which webhook permissions each feature needs."
+      "description": "Read Bitrix24 tasks and documents. Confirm task updates, vault uploads, task-chat deletions and employee changes in Iva."
     }
   ]
 }

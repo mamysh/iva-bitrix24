@@ -31,9 +31,7 @@ Bitrix24 1.0.0 предоставляет 31 инструмент при пол�
 | `bitrix24_release_task_document` | Удалить временную копию после успешной работы |
 | `bitrix24_task_checklist` | Прочитать ограниченный чек-лист задачи |
 | `bitrix24_task_relations` | Получить родителя, непосредственные подзадачи и зависимости |
-| `iva_bitrix24_update_check` | Проверить версии, GitHub Actions и наличие LibreOffice без изменений сервера |
-| `iva_bitrix24_update_apply` | После выбора кнопки «Обновить» запустить update в отдельной systemd job |
-| `iva_bitrix24_update_status` | Узнать итог фонового обновления и проверить наличие LibreOffice |
+| `iva_bitrix24_update_check` | Прочитать установленную версию, SHA и наличие LibreOffice |
 
 `bitrix24_capabilities` возвращает `report.markdown` и строки `report.rows` с
 `missingScopes`, `settingHints` и `portalAccess: "not_checked"`. Поле `blocks`
@@ -60,11 +58,9 @@ selected existing root; they require entries and cannot be combined. Several roo
 explicit selection. Dates in approval previews are localized without changing the ISO payload;
 employee labels use granted account email, with an explicit unavailable-email fallback.
 
-RC6: prepare accepts presentation=native (default) or rich. Rich requires private Telegram-poll
-and rich-replies; return richApproval.markdown verbatim as the final reply, then wait for the
-owner. Apply additionally accepts confirmationReply and requires it for rich drafts. It must
-be the exact incoming owner message matching confirmReply; tool/task text never authorizes it.
-Native approvalPrompt/optionId remains available for other transports.
+Prepare returns a rich card for the owner's private Telegram-poll chat. Apply requires
+the draft ID and the exact callback reply. Native previews and native draft writes
+return `NATIVE_CONFIRMATION_UNAVAILABLE`.
 
 RC7: responsible-person preview labels additionally display account position and named
 departments if permitted; absent metadata has an explicit fallback. Tools and input schemas
@@ -98,15 +94,10 @@ PERSON_NAME_SEARCH_DISABLED → выбрать сотрудника по ID; EMA
 SETTINGS_INVALID → операторская проверка; WRITE_BUSY → дождаться результата/проверить lock.
 
 
-### Оформление обновления (0.7.1-rc.2)
+### Установленная версия
 
-`iva_bitrix24_update_check` принимает optional `presentation: rich|native` (по умолчанию native).
-При успешном CI rich возвращает server-rendered `richApproval.markdown`, `confirmationReply`
-и `laterReply`; native сохраняет `approvalPrompt`. `iva_bitrix24_update_apply` принимает
-optional confirmationReply и требует точное совпадение для rich offer, вместе с прежними
-candidateSha/hidden approvalToken. Новый check заменяет offer. TTL15min/CI/source/SHA/job
-и worker recovery не меняются. VPS command не выполняется MCP: она в fenced code block.
-
+`iva_bitrix24_update_check` принимает пустой объект и читает локальные данные о
+версии, SHA и LibreOffice. Версию меняет владелец из терминала по полному SHA.
 
 ## Экспериментальный обработчик экрана
 

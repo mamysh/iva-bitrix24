@@ -101,7 +101,7 @@ test("actual MCP minimizes connection, people, task, history, comments and check
   const rejected = parsed(await f.client.callTool({ name: "bitrix24_search_people", arguments: { query: "PRIVATE_NAME" } }));
   assert.equal(rejected.error, "PERSON_NAME_SEARCH_DISABLED");
   assert.equal(f.calls.length, before);
-  const readonly = parsed(await f.client.callTool({ name: "bitrix24_prepare_task_action", arguments: { action: "complete", taskId: 20 } }));
+  const readonly = parsed(await f.client.callTool({ name: "bitrix24_prepare_task_action", arguments: { action: "complete", taskId: 20, presentation: "rich" } }));
   assert.equal(readonly.error, "READ_ONLY_MODE");
   assert.equal(f.calls.length, before);
 });
